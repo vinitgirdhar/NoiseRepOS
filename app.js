@@ -1,4 +1,5 @@
 import { connect, sync, METRICS } from './noise.js';
+import { nightVitals } from './vitals.js';
 
 const $ = (id) => document.getElementById(id);
 const KEY = 'noiserep-history-v1';
@@ -66,6 +67,17 @@ function row(rec) {
   return `<tr><td>${name}</td><td>avg <b>${s.avg}</b> · min ${s.min} · max ${s.max}${extra} <span class="muted">(${s.n} readings${rec.interval_s ? `, every ${rec.interval_s / 60} min` : ''})</span></td></tr>`;
 }
 
+// Stage-two night vitals; plain rows on purpose (UI comes later).
+function nightRows(h, day) {
+  const v = nightVitals(h, day), s = v.sleep, tm = (x) => new Date(x).toLocaleTimeString([], { timeStyle: 'short' });
+  const src = (x) => `<span class="muted">(${esc(x.source)})</span>`;
+  return (s ? `<tr><td>Night sleep</td><td><b>${hm(s.total_min)}</b> · ${tm(s.fell_asleep ?? s.bedtime)} → ${tm(s.woke_up ?? s.wake)}<br>
+      deep ${hm(s.deep_min)} · light ${hm(s.light_min)} · REM ${hm(s.rem_min)} · awake ${hm(s.awake_min)} · eff ${s.efficiency ?? '–'}% ${src(s)}<br>
+      <span class="small">${(s.stages || []).map((c) => `${tm(c.start)} ${c.stage}`).join(' · ')}</span></td></tr>` : '')
+    + (v.hrv ? `<tr><td>Night HRV</td><td><b>${v.hrv.value}</b> ms ${src(v.hrv)}</td></tr>` : '')
+    + (v.rhr ? `<tr><td>Resting HR</td><td><b>${v.rhr.value}</b> bpm ${src(v.rhr)}</td></tr>` : '');
+}
+
 const ORDER = [0, 15, 16, 2, 27, 21, 22, 4, 19, 8, 17, 20, 14, 18, 11, 12, 23, 25, 26];
 
 function render() {
@@ -78,7 +90,7 @@ function render() {
   for (const r of Object.values(h.records)) (byDay[r.date.slice(0, 10)] ||= []).push(r);
   $('days').innerHTML = Object.keys(byDay).sort().reverse().map((day) => {
     const recs = byDay[day].sort((a, b) => ORDER.indexOf(a.metric) - ORDER.indexOf(b.metric));
-    return `<section><h2>${esc(day)}</h2><table>${recs.map(row).join('')}</table></section>`;
+    return `<section><h2>${esc(day)}</h2><table>${nightRows(h, day)}${recs.map(row).join('')}</table></section>`;
   }).join('') || '<p class="muted">Tap Sync to pull data from the band.</p>';
   const files = Object.values(h.files);
   $('files').innerHTML = files.length
