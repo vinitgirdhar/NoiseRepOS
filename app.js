@@ -1,4 +1,6 @@
-import { connect, sync, METRICS } from './noise.js';
+import { METRICS } from './noise.js';
+import { createLink } from './link.js';
+import { renderProgress } from './progress-view.js';
 import { nightVitals } from './vitals.js';
 
 const $ = (id) => document.getElementById(id);
@@ -98,39 +100,67 @@ function render() {
     : '<li class="muted">none</li>';
 }
 
-async function run() {
+const link = createLink({
+  log,
+  onStatus: (s) => { $('conn').textContent = s; buttons(); },
+  onLive: (v) => {
+    $('live').textContent = `${new Date(v.at).toLocaleTimeString()} · HR ${v.heart_rate ?? '–'} · SpO2 ${v.spo2 ?? '–'} · stress ${v.stress ?? '–'} · steps ${v.steps} · ${v.distance_m ?? '–'} m · ${v.calories} kcal (${v.active_calories ?? '–'} active) · battery ${v.battery ?? '–'}% · band sleep ${v.sleep_duration ?? '–'} min`;
+  },
+  onMessage: (m) => { // anything unsolicited that is not a live report: workout pushes etc.
+    $('pushes').textContent = `${new Date(m.t).toLocaleTimeString()} type ${m.type}: ${JSON.stringify(m.tree) ?? m.hex}
+${$('pushes').textContent}`.slice(0, 20000);
+  },
+});
+
+function buttons() {
+  const on = link.connected;
+  $('connect').disabled = on;
+  for (const id of ['sync', 'probe', 'liveBtn', 'disconnect']) $(id).disabled = !on;
+  $('liveBtn').textContent = link.live ? 'Stop live' : 'Start live';
+}
+
+async function guard(label, fn) {
   if (!navigator.bluetooth) {
     status('Bluetooth not available. On iPhone: enable the BEACIO extension for this site in Safari (aA menu → Manage Extensions), then reload. On Android/desktop: use Chrome or Edge.');
     return;
   }
-  $('sync').disabled = true;
-  let device;
-  try {
-    status('choose your Noise band…');
-    const c = await connect(log);
-    device = c.device;
-    device.addEventListener('gattserverdisconnected', () => log('band disconnected'));
-    const res = await sync(c.band, (s) => status(`syncing: ${s}`));
-    localStorage.setItem(KEY, JSON.stringify(merge(load(), res)));
-    status(`done: ${res.records.length} records, ${res.files.length} files, ${res.files.reduce((n, f) => n + (f.rri?.beats.length ?? 0), 0)} beats${res.unknown.length ? `, ${res.unknown.length} undecoded frames (see log)` : ''}`);
-    for (const u of res.unknown) log(`undecoded ${u.label}: ${u.error} ${u.hex}`);
-    render();
-  } catch (e) {
-    status(`failed: ${e.message}. Close the NoiseFit app (force stop) so the band is free, then retry.`);
+  try { await fn(); } catch (e) {
+    status(`${label} failed: ${e.message}. If connecting fails, force stop NoiseFit so the band is free.`);
     log(String(e.stack || e));
-  } finally {
-    try { device?.gatt.disconnect(); } catch { /* already gone */ }
-    $('sync').disabled = false;
-  }
+  } finally { buttons(); }
 }
 
-$('sync').onclick = run;
-$('export').onclick = () => {
+async function runSync() {
+  const res = await link.sync((s, info) => { status(`syncing: ${s}`); renderProgress($('progress'), info); });
+  localStorage.setItem(KEY, JSON.stringify(merge(load(), res)));
+  status(`done: ${res.records.length} records, ${res.files.length} files, ${res.files.reduce((n, f) => n + (f.rri?.beats.length ?? 0), 0)} beats${res.unknown.length ? `, ${res.unknown.length} undecoded frames (see log)` : ''}`);
+  for (const u of res.unknown) log(`undecoded ${u.label}: ${u.error} ${u.hex}`);
+  render();
+}
+
+async function runProbe() {
+  const results = await link.probe((s) => status(s));
+  const h = load();
+  localStorage.setItem(KEY, JSON.stringify({ ...h, probes: { at: new Date().toISOString(), results } }));
+  status(`probe done: ${results.filter((r) => r.replies.length).length}/${results.length} commands answered (saved in Export JSON)`);
+}
+
+const download = (name, text) => {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([localStorage.getItem(KEY) || '{}'], { type: 'application/json' }));
-  a.download = `noiserep-${new Date().toISOString().slice(0, 10)}.json`;
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.download = name;
   a.click();
 };
+
+$('connect').onclick = () => guard('connect', async () => { status('choose your Noise band…'); await link.connect(); status('connected: stays connected until you tap Disconnect'); });
+$('disconnect').onclick = () => guard('disconnect', () => link.disconnect());
+$('sync').onclick = () => guard('sync', runSync);
+$('probe').onclick = () => guard('probe', runProbe);
+$('liveBtn').onclick = () => guard('live', () => link.setLive(!link.live));
+$('export').onclick = () => download(`noiserep-${new Date().toISOString().slice(0, 10)}.json`, localStorage.getItem(KEY) || '{}');
+$('capture').onclick = () => download(`noiserep-capture-${new Date().toISOString().replace(/[:.]/g, '-')}.json`,
+  JSON.stringify({ exported: new Date().toISOString(), frames: link.capture }));
 $('clear').onclick = () => { if (confirm('Delete all synced data stored on this phone?')) { localStorage.removeItem(KEY); render(); } };
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+buttons();
 render();

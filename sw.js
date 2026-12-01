@@ -1,6 +1,6 @@
 // Network-first app shell cache so the home-screen app opens offline.
-const C = 'noiserep-v1';
-const SHELL = ['./', 'index.html', 'app.js', 'noise.js', 'vitals.js', 'manifest.webmanifest', 'icon.svg'];
+const C = 'noiserep-v3';
+const SHELL = ['./', 'index.html', 'app.js', 'noise.js', 'vitals.js', 'link.js', 'progress-view.js', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(C).then((c) => c.addAll(SHELL))));
 self.addEventListener('fetch', (e) => {
   e.respondWith(fetch(e.request).then((r) => {

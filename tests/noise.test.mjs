@@ -111,7 +111,11 @@ test('sync runs the read-only choreography and never confirms (115)', async () =
     },
     async recv() { if (replies.length) return replies.shift(); throw new Error('timeout'); },
   };
-  const out = await sync(band, () => {}, 1);
+  const stages = [];
+  const out = await sync(band, (_, info) => stages.push(info), 1);
+  assert.deepEqual([...new Set(stages.map((i) => i.stage))], ['device', 'index', 'records', 'controls', 'files', 'done']);
+  assert.equal(stages.find((i) => i.stage === 'records').total, 19);
+  assert.equal(stages.at(-1).chunks, 1);
   assert.equal(sent.filter((t) => t === 113).length, 16 + 3); // index records + sleep/naps/workouts
   assert.ok(!sent.includes(115));
   assert.equal(sent.filter((t) => t === 32).length, 2); // device info retried when missed

@@ -257,6 +257,9 @@ export class Band {
     this.waiters = [];
     this.ack = null;
     this.writeMs = 6000;
+    this.sendQ = Promise.resolve(); // one command at a time (timer + buttons share the link)
+    this.listen = null; // idle handler for unsolicited messages (live reports, workout pushes)
+    this.onFrame = null; // capture hook: (dir, bytes)
   }
 
   write(uuid, bytes) {
@@ -291,15 +294,25 @@ export class Band {
       let o = 0;
       for (const k of keys) { full.set(s.parts[k], o); o += s.parts[k].length; }
       this.write(uuid, ACK_END).catch((e) => this.log(`ack error ${e}`));
+      this.onFrame?.('rx', full);
       const w = this.waiters.shift();
-      w ? w(full) : this.msgs.push(full);
+      if (w) w(full);
+      else if (this.listen) this.listen(full);
+      else this.msgs.push(full);
     }
   }
 
-  async send(payload, size = 242, ms = 6000) {
+  send(payload, size = 242, ms = 6000) {
+    const run = this.sendQ.then(() => this.sendNow(payload, size, ms));
+    this.sendQ = run.catch(() => {});
+    return run;
+  }
+
+  async sendNow(payload, size, ms) {
     const n = Math.max(1, Math.ceil(payload.length / size));
     const started = new Promise((res, rej) => { this.ack = (st) => (st === 1 ? res() : st === 2 ? rej(new Error('band NACK')) : null); });
     this.log(`-> ${hex(payload)}`);
+    this.onFrame?.('tx', payload);
     await this.write(WRITE, Uint8Array.of(0, 0, 0, 0, n & 0xff, n >> 8));
     try { await Promise.race([started, timeout(ms, 'start ack')]); } finally { this.ack = null; }
     for (let i = 0; i < n; i++) {
@@ -321,7 +334,12 @@ export class Band {
 }
 
 // ---------- sync choreography (read-only) ----------
-export async function sync(band, progress = () => {}, fileWaitMs = 12000, filesCapMs = 180000) {
+/** progress(text, info): info = { stage: 'device'|'index'|'records'|'controls'|'files'|'done',
+ *  done, total (records phase), metric, chunks, bytes, startedAt, filesCapMs } for a progress view. */
+export async function sync(band, onProgress = () => {}, fileWaitMs = 12000, filesCapMs = 180000) {
+  const startedAt = Date.now();
+  let step = { done: 0, total: 0 };
+  const progress = (text, info = {}) => onProgress(text, { startedAt, filesCapMs, ...step, ...info });
   // other: raw replies with no decoder yet (workout list 117, controls, unknown types)
   const out = { device: null, index: [], records: [], files: [], other: [], unknown: [] };
   const chunks = [];
@@ -331,7 +349,8 @@ export async function sync(band, progress = () => {}, fileWaitMs = 12000, filesC
     else if (d.kind === 'fitness') out.records.push(d);
     else if (d.kind === 'file') {
       chunks.push({ name: d.name, flag: d.flag, bytes: d.bytes });
-      progress(`files: ${chunks.length} chunks (${(chunks.reduce((n, c) => n + c.bytes.length, 0) / 1024).toFixed(0)} KB)`);
+      const bytes = chunks.reduce((n, c) => n + c.bytes.length, 0);
+      progress(`files: ${chunks.length} chunks (${(bytes / 1024).toFixed(0)} KB)`, { stage: 'files', chunks: chunks.length, bytes, file: d.name });
     }
     else out.other.push({ label, type: d.type, status: d.status ?? null, hex: hex(reply) });
   };
@@ -351,9 +370,9 @@ export async function sync(band, progress = () => {}, fileWaitMs = 12000, filesC
     return null;
   }
 
-  progress('device info');
+  progress('device info', { stage: 'device' });
   await ask(cmd.deviceInfo(), 'device');
-  progress('data index');
+  progress('data index', { stage: 'index' });
   await ask(cmd.dataIndex(), 'index');
   const listed = out.index.length ? out.index
     : [2, 4, 8, 14, 18, 19, 17, 0, 21, 22, 23, 26, 27, 25, 11, 12].map((metric) => ({ metric, date: todayMidnight() }));
@@ -364,10 +383,13 @@ export async function sync(band, progress = () => {}, fileWaitMs = 12000, filesC
     .map((metric) => ({ metric, date })));
   const recs = [...listed, ...extra];
   for (const [i, r] of recs.entries()) {
-    progress(`${METRICS[r.metric] ?? r.metric} ${r.date.iso.slice(0, 10)} (${i + 1}/${recs.length})`);
+    step = { done: i, total: recs.length };
+    progress(`${METRICS[r.metric] ?? r.metric} ${r.date.iso.slice(0, 10)} (${i + 1}/${recs.length})`,
+      { stage: 'records', metric: METRICS[r.metric] ?? `Channel ${r.metric}`, day: r.date.iso.slice(0, 10), records: out.records.length });
     await ask(cmd.series(113, r.date, r.metric), `series-${r.metric}`);
   }
-  progress('workout list / files');
+  step = { done: recs.length, total: recs.length };
+  progress('workout list / files', { stage: 'controls' });
   await ask(cmd.ctl123(), 'ctl123');
   await ask(cmd.ctl117(), 'ctl117');
   // Band pushes 4097 file chunks after 117. Stop after 12 s of silence or a hard cap,
@@ -386,6 +408,8 @@ export async function sync(band, progress = () => {}, fileWaitMs = 12000, filesC
     // Unknown file kinds keep their full bytes for later decoding.
     return { name: f.name, size: f.bytes.length, chunks: f.chunks, complete: f.complete, rri, hex: rri ? undefined : hex(f.bytes) };
   });
+  progress('done', { stage: 'done', records: out.records.length, chunks: chunks.length,
+    bytes: chunks.reduce((n, c) => n + c.bytes.length, 0), beats: out.files.reduce((n, f) => n + (f.rri?.beats.length ?? 0), 0) });
   return out;
 }
 
@@ -396,16 +420,19 @@ function todayMidnight() {
 
 const bytesOf = (v) => (v instanceof ArrayBuffer ? new Uint8Array(v.slice(0)) : new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength)));
 
-export async function connect(log) {
-  let device;
+export async function requestBand(log) {
   try {
-    device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Noise' }], optionalServices: [SERVICE] });
+    return await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Noise' }], optionalServices: [SERVICE] });
   } catch (e) {
     if (e.name !== 'TypeError' && e.name !== 'NotSupportedError') throw e; // user cancel etc.
     log(`name filter unsupported (${e.message}); showing all devices`);
-    device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE] });
+    return navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE] });
   }
-  log(`selected ${device.name}`);
+}
+
+/** Open GATT on an already chosen device (also used to reconnect without the picker). */
+export async function openBand(device, log) {
+  log(`connecting ${device.name}`);
   const server = await device.gatt.connect();
   const svc = await server.getPrimaryService(SERVICE);
   const chars = {};
@@ -418,5 +445,51 @@ export async function connect(log) {
       try { await c.startNotifications(); } catch (e) { log(`notify ${uuid.slice(4, 8)}: ${e.message}`); }
     }
   }
-  return { device, band };
+  return band;
+}
+
+// ---------- live link + probes (ids/fields from the vendor schema, proto/Wear.proto) ----------
+export const LIVE_START = encode([[1, 164], [12, encode([[3, 0]])]]); // PHONE_SEND_BASIC_DATA_REPORT START
+export const LIVE_STOP = encode([[1, 164], [12, encode([[3, 1]])]]);
+export const WEAR_QUERY = encode([[1, 420]]); // GET_RING_WEAR_STATUS (keep-alive)
+
+/** Read-only GET commands. Never add SET / restart / shutdown / unbind / OTA / factory ids here. */
+export const PROBES = [
+  [33, 'battery status'], [34, 'last disconnect reason'], [70, 'user profile'],
+  [72, 'GoMore all-day sleep config'], [320, 'GoMore auto workout config'], [780, 'sleep config'],
+  [779, 'sleep state'], [422, 'sleep status'], [420, 'wear status'], [96, 'sport status'],
+  [356, 'ring sport status'], [110, 'auto sport data list'], [122, 'fitness no-sleep type list'],
+  [214, 'heart rate monitor'], [730, 'real-time HR settings'], [752, 'SpO2 monitor'],
+  [755, 'HRV monitor'], [477, 'continuous body temperature'], [498, 'continuous SpO2 settings'],
+  [768, 'data measure frequency'], [774, 'auto detection config'], [250, 'settings summary'],
+  [232, 'vibration intensity'],
+];
+
+const int = (b, f) => { const v = field(b, f); return typeof v === 'number' ? v : null; };
+/** 165 REPORT_BASIC_DATA -> SEBasicData (MicroFunction.proto). */
+export function parseBasic(p) {
+  if (field(p, 1) !== 165) return null;
+  const d = sub(p, 12, 4);
+  if (!d) return null;
+  const bat = sub(d, 7);
+  return {
+    at: Date.now(), steps: int(d, 1), calories: int(d, 14) ?? int(d, 2), active_calories: int(d, 15),
+    distance_m: int(d, 3), heart_rate: int(d, 4) || null, spo2: int(d, 5) || null, stress: int(d, 13) || null,
+    sleep_duration: int(d, 9), activity_duration: int(d, 12), standing_hours: int(d, 8),
+    battery: bat ? int(bat, 1) : null, battery_status: bat ? int(bat, 2) : null,
+  };
+}
+
+/** Best-effort protobuf tree for unknown messages: nested where bytes parse cleanly, else hex/text. */
+export function tree(buf, depth = 0) {
+  let fields;
+  try { fields = parse(buf); } catch { return null; }
+  if (!fields.length || fields.some((x) => x.f < 1 || x.f > 5000)) return null;
+  return fields.map(({ f, wt, v }) => {
+    if (wt !== 2) return [f, v];
+    const inner = depth < 6 && v.length ? tree(v, depth + 1) : null;
+    if (inner) return [f, inner];
+    const text = /^[\x20-\x7e]+$/.test(new TextDecoder().decode(v)) ? new TextDecoder().decode(v) : null;
+    return [f, text ?? hex(v)];
+  });
 }
