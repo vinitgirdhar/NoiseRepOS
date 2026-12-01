@@ -207,6 +207,41 @@ export function decodePayload(p) {
 
 export const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, '0')).join(' ');
 
+// ---------- pushed files (type 4097) ----------
+// The band splits one file into ~7200-byte chunks sharing a name:
+// flag 0 first, 1 middle (arrival order), 2 last. Join them before decoding.
+const FLAG_RANK = { 0: 0, 1: 1, 2: 2 };
+export function assembleFiles(chunks) {
+  const groups = new Map();
+  chunks.forEach((c, i) => { if (!groups.has(c.name)) groups.set(c.name, []); groups.get(c.name).push({ ...c, i }); });
+  return [...groups].map(([name, parts]) => {
+    parts.sort((a, b) => (FLAG_RANK[a.flag] ?? 1) - (FLAG_RANK[b.flag] ?? 1) || a.i - b.i);
+    const bytes = new Uint8Array(parts.reduce((n, p) => n + p.bytes.length, 0));
+    let o = 0;
+    for (const p of parts) { bytes.set(p.bytes, o); o += p.bytes.length; }
+    return { name, bytes, chunks: parts.length, complete: parts[0].flag === 0 && parts.at(-1).flag === 2 };
+  });
+}
+
+/** File names stamp the END of the window in band (= phone) local time: YYYY-M-D-HHMM_... */
+export function nameTime(name) {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})[-_](\d{2})(\d{2})/.exec(name || '');
+  return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime() : null;
+}
+
+/** RRI: u16-LE R-R interval (ms) per one-second slot; 0x0000 / 0xFFFF = no beat.
+ *  Every other value is kept unfiltered: [slot time ms, value]. */
+export function decodeRri(name, bytes) {
+  const end = nameTime(name), slots = bytes.length >> 1;
+  if (end === null) return null;
+  const start = end - slots * 1000, beats = [];
+  for (let i = 0; i < slots; i++) {
+    const v = bytes[2 * i] | (bytes[2 * i + 1] << 8);
+    if (v !== 0 && v !== 0xffff) beats.push([start + i * 1000, v]);
+  }
+  return { start, end, slots, beats };
+}
+
 // ---------- chunked transport over Web Bluetooth ----------
 const ACK_START = Uint8Array.of(0, 0, 1, 1);
 const ACK_END = Uint8Array.of(0, 0, 1, 0);
@@ -221,6 +256,7 @@ export class Band {
     this.msgs = [];
     this.waiters = [];
     this.ack = null;
+    this.writeMs = 6000;
   }
 
   write(uuid, bytes) {
@@ -228,7 +264,8 @@ export class Band {
     // Safari polyfills (BEACIO) may lack properties or the newer write methods.
     const w = c.properties?.writeWithoutResponse && c.writeValueWithoutResponse ? 'writeValueWithoutResponse'
       : c.writeValueWithResponse ? 'writeValueWithResponse' : 'writeValue';
-    const op = this.q.then(() => c[w](bytes));
+    // A write that never settles (seen with polyfills) must not block the queue forever.
+    const op = this.q.then(() => Promise.race([c[w](bytes), timeout(this.writeMs, 'BLE write')]));
     this.q = op.catch(() => {});
     return op;
   }
@@ -284,13 +321,19 @@ export class Band {
 }
 
 // ---------- sync choreography (read-only) ----------
-export async function sync(band, progress = () => {}, fileWaitMs = 12000) {
-  const out = { device: null, index: [], records: [], files: [], unknown: [] };
-  const take = (d) => {
+export async function sync(band, progress = () => {}, fileWaitMs = 12000, filesCapMs = 180000) {
+  // other: raw replies with no decoder yet (workout list 117, controls, unknown types)
+  const out = { device: null, index: [], records: [], files: [], other: [], unknown: [] };
+  const chunks = [];
+  const take = (d, reply, label) => {
     if (d.kind === 'device') out.device = d;
     else if (d.kind === 'index') out.index = d.records;
     else if (d.kind === 'fitness') out.records.push(d);
-    else if (d.kind === 'file') out.files.push({ name: d.name, size: d.bytes.length, flag: d.flag, hex: hex(d.bytes) });
+    else if (d.kind === 'file') {
+      chunks.push({ name: d.name, flag: d.flag, bytes: d.bytes });
+      progress(`files: ${chunks.length} chunks (${(chunks.reduce((n, c) => n + c.bytes.length, 0) / 1024).toFixed(0)} KB)`);
+    }
+    else out.other.push({ label, type: d.type, status: d.status ?? null, hex: hex(reply) });
   };
   async function ask(payload, label) {
     const expected = field(payload, 1);
@@ -301,7 +344,7 @@ export async function sync(band, progress = () => {}, fileWaitMs = 12000) {
         const reply = await band.recv(end - Date.now());
         let d;
         try { d = decodePayload(reply); } catch (e) { out.unknown.push({ label, error: String(e), hex: hex(reply) }); continue; }
-        take(d);
+        take(d, reply, label);
         if (field(reply, 1) === expected) return d;
       }
     } catch (e) { band.log(`${label}: ${e.message}`); }
@@ -327,13 +370,22 @@ export async function sync(band, progress = () => {}, fileWaitMs = 12000) {
   progress('workout list / files');
   await ask(cmd.ctl123(), 'ctl123');
   await ask(cmd.ctl117(), 'ctl117');
-  for (;;) { // band pushes 4097 files after 117
+  // Band pushes 4097 file chunks after 117. Stop after 12 s of silence or a hard cap,
+  // so a band that keeps re-sending (missed ack) cannot hang the sync.
+  const filesDeadline = Date.now() + filesCapMs;
+  while (Date.now() < filesDeadline) {
     try {
-      const p = await band.recv(fileWaitMs);
-      try { take(decodePayload(p)); } catch (e) { out.unknown.push({ label: 'push', error: String(e), hex: hex(p) }); }
+      const p = await band.recv(Math.min(fileWaitMs, filesDeadline - Date.now()));
+      try { take(decodePayload(p), p, 'push'); } catch (e) { out.unknown.push({ label: 'push', error: String(e), hex: hex(p) }); }
     } catch { break; }
   }
+  if (Date.now() >= filesDeadline) band.log(`files: stopped at ${filesCapMs / 1000}s cap with ${chunks.length} chunks; band may be re-sending`);
   if (!out.device) await ask(cmd.deviceInfo(), 'device-retry');
+  out.files = assembleFiles(chunks).map((f) => {
+    const rri = /rri/i.test(f.name) ? decodeRri(f.name, f.bytes) : null;
+    // Unknown file kinds keep their full bytes for later decoding.
+    return { name: f.name, size: f.bytes.length, chunks: f.chunks, complete: f.complete, rri, hex: rri ? undefined : hex(f.bytes) };
+  });
   return out;
 }
 

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cmd, decodePayload, encode, field, hex, sync, Band, WRITE } from '../noise.js';
+import { cmd, decodePayload, encode, field, hex, sync, assembleFiles, decodeRri, nameTime, Band, WRITE } from '../noise.js';
 
 const fx = (n) => new Uint8Array(readFileSync(new URL(`./fixtures/${n}`, import.meta.url)));
 const sum = (a) => a.reduce((x, y) => x + y, 0);
@@ -44,6 +44,26 @@ test('pushed file', () => {
   const f = decodePayload(fx('036_file.bin'));
   assert.equal(f.name, '2026-10-28-2116_RRI_Data.bin.txt');
   assert.equal(f.bytes.length, 7200);
+});
+
+test('file chunks join as first, middles in arrival order, last', () => {
+  const c = (flag, b) => ({ name: 'x', flag, bytes: Uint8Array.of(b) });
+  const [f] = assembleFiles([c(1, 2), c(2, 9), c(0, 1), c(1, 3)]);
+  assert.equal(hex(f.bytes), '01 02 03 09');
+  assert.equal(f.chunks, 4);
+  assert.ok(f.complete);
+  assert.equal(assembleFiles([c(1, 2)])[0].complete, false);
+});
+
+test('real 25-chunk RRI file decodes like the Python client', () => {
+  const name = '2026-10-28-2116_RRI_Data.bin.txt';
+  const r = decodeRri(name, fx('rri_assembled.bin'));
+  assert.equal(r.slots, 87402);
+  assert.equal(r.end, nameTime(name));
+  assert.equal(r.start, r.end - 87402 * 1000);
+  assert.equal(r.beats.length, 16580 + 1063); // in-range + out-of-range, nothing dropped
+  assert.equal(r.beats.filter(([, v]) => v >= 250 && v <= 3000).length, 16580);
+  assert.equal(r.beats.find(([, v]) => v >= 250 && v <= 3000)[0], r.start + 8817 * 1000);
 });
 
 // Wraps a record body the way the band does: Command{f1 type, f9{ f<slot> body }}
@@ -97,6 +117,33 @@ test('sync runs the read-only choreography and never confirms (115)', async () =
   assert.equal(sent.filter((t) => t === 32).length, 2); // device info retried when missed
   assert.deepEqual(out.records[0].samples, [60, 0, 70]); // 0xff = no reading
   assert.equal(out.files[0].size, 7200);
+  assert.equal(out.files[0].complete, false); // only the first chunk arrived
+  assert.equal(out.files[0].rri.slots, 3600);
+  assert.ok(out.other.some((o) => o.type === 123)); // undecoded replies kept raw
+});
+
+test('files phase ends at the cap even if the band never stops sending', async () => {
+  const chunk = fx('036_file.bin');
+  const band = {
+    log: () => {},
+    async send(p) { this.last = field(p, 1); },
+    async recv() {
+      if (this.last === 117) { await new Promise((r) => setTimeout(r, 5)); return chunk; } // endless pushes
+      throw new Error('timeout');
+    },
+  };
+  const t0 = Date.now();
+  const out = await sync(band, () => {}, 50, 300);
+  assert.ok(Date.now() - t0 < 8000); // 6 s waiting on the 117 reply + 0.3 s cap, not forever
+  assert.ok(out.files[0].chunks > 5);
+});
+
+test('a write that never settles times out instead of blocking the queue', async () => {
+  const band = new Band({ [WRITE]: { writeValue: () => new Promise(() => {}) } });
+  band.writeMs = 20;
+  await assert.rejects(band.write(WRITE, Uint8Array.of(1)), /timeout: BLE write/);
+  band.chars[WRITE] = { writeValue: async () => 'ok' };
+  assert.equal(await band.write(WRITE, Uint8Array.of(2)), 'ok'); // queue still moves
 });
 
 test('transport falls back to writeValue on minimal polyfills (BEACIO)', async () => {

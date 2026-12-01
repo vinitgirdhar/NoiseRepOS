@@ -14,11 +14,18 @@ const status = (s) => { $('status').textContent = s; };
 function merge(history, res) {
   const records = { ...history.records };
   for (const r of res.records) records[`${r.metric}|${r.date}`] = r; // newer sync wins
+  // R-R beats keyed by epoch second: overlapping RRI files from repeat syncs dedupe here.
+  // ponytail: localStorage caps ~5 MB (~2-3 weeks of beats); move to IndexedDB when it fills.
+  const beats = { ...history.beats };
   const files = { ...history.files };
-  for (const f of res.files) files[f.name] = f;
-  // Last sync's log + undecoded frames ride along in Export JSON for debugging.
-  return { records, files, device: res.device ?? history.device, lastSync: new Date().toISOString(),
-    lastSyncDebug: { unknown: res.unknown, log: $('log').textContent.slice(0, 30000) } };
+  for (const f of res.files) {
+    if (f.rri) for (const [t, v] of f.rri.beats) beats[t / 1000] = v;
+    files[f.name] = { name: f.name, size: f.size, chunks: f.chunks, complete: f.complete,
+      beats: f.rri ? f.rri.beats.length : null, start: f.rri?.start, end: f.rri?.end, hex: f.hex };
+  }
+  // Raw replies we cannot decode yet (workout list etc.) + log ride along in Export JSON.
+  return { records, files, beats, device: res.device ?? history.device, lastSync: new Date().toISOString(),
+    lastSyncDebug: { other: res.other, unknown: res.unknown, log: $('log').textContent.slice(0, 30000) } };
 }
 
 // Zeros are "no reading" on this band, never real values.
@@ -75,7 +82,7 @@ function render() {
   }).join('') || '<p class="muted">Tap Sync to pull data from the band.</p>';
   const files = Object.values(h.files);
   $('files').innerHTML = files.length
-    ? files.map((f) => `<li>${esc(f.name)} <span class="muted">${f.size} B</span></li>`).join('')
+    ? files.map((f) => `<li>${esc(f.name)} <span class="muted">${f.size} B, ${f.chunks ?? '?'} chunks${f.complete === false ? ' (INCOMPLETE)' : ''}${f.beats != null ? `, ${f.beats} beats` : ''}</span></li>`).join('')
     : '<li class="muted">none</li>';
 }
 
@@ -93,7 +100,7 @@ async function run() {
     device.addEventListener('gattserverdisconnected', () => log('band disconnected'));
     const res = await sync(c.band, (s) => status(`syncing: ${s}`));
     localStorage.setItem(KEY, JSON.stringify(merge(load(), res)));
-    status(`done: ${res.records.length} records, ${res.files.length} files${res.unknown.length ? `, ${res.unknown.length} undecoded frames (see log)` : ''}`);
+    status(`done: ${res.records.length} records, ${res.files.length} files, ${res.files.reduce((n, f) => n + (f.rri?.beats.length ?? 0), 0)} beats${res.unknown.length ? `, ${res.unknown.length} undecoded frames (see log)` : ''}`);
     for (const u of res.unknown) log(`undecoded ${u.label}: ${u.error} ${u.hex}`);
     render();
   } catch (e) {
