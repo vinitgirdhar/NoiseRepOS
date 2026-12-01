@@ -6,6 +6,7 @@ import { isoDay } from './scores.js';
 import * as screens from './screens.js';
 import { renderRaw, fileList } from './raw.js';
 import { icon, esc } from './ui.js';
+import { calendarHTML } from './calendar.js';
 
 const $ = (id) => document.getElementById(id);
 const state = { tab: 'home', page: null, day: isoDay(Date.now()), live: null, m: null, busy: false };
@@ -183,31 +184,23 @@ $('screen').addEventListener('touchend', (e) => {
 }, { passive: true });
 
 // ---------- calendar sheet ----------
-function openCalendar(month) {
-  const m = state.m, [ty, tm0] = m.today.split('-').map(Number);
-  const [sy, sm] = (month ?? state.day).split('-').map(Number);
-  const first = new Date(sy, sm - 1, 1), daysIn = new Date(sy, sm, 0).getDate(), lead = (first.getDay() + 6) % 7; // Monday first
-  const has = new Set(m.days);
-  const cells = Array.from({ length: lead }, () => '<span></span>').concat(Array.from({ length: daysIn }, (_, i) => {
-    const iso = isoDay(new Date(sy, sm - 1, i + 1).getTime());
-    const cls = [has.has(iso) && 'has', iso === m.today && 'today', iso === state.day && 'sel'].filter(Boolean).join(' ');
-    return `<button data-d="${iso}" class="${cls}" ${iso > m.today ? 'disabled' : ''}>${i + 1}</button>`;
-  }));
-  const shift = (k) => isoDay(new Date(sy, sm - 1 + k, 1).getTime());
-  const atNow = sy === ty && sm === tm0;
-  $('cal').innerHTML = `<div class="scrim" id="calScrim"></div><div class="calsheet" role="dialog" aria-label="Choose a day">
-    <div class="cal-head"><button id="calPrev" aria-label="Previous month">${icon('back')}</button>
-      <b>${first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</b>
-      <button id="calNext" aria-label="Next month" ${atNow ? 'disabled' : ''} style="transform:scaleX(-1)">${icon('back')}</button></div>
-    <div class="cal-dow">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => `<span>${d}</span>`).join('')}</div>
-    <div class="cal-grid">${cells.join('')}</div>
-    <div class="cal-foot"><button id="calToday">Today</button></div></div>`;
-  const close = () => { $('cal').innerHTML = ''; };
+const cal = { month: null, metric: 'recovery', info: false };
+function openCalendar(month = state.day) {
+  cal.month = month;
+  $('cal').innerHTML = calendarHTML(state.m, month, cal.metric, state.day, cal.info);
+  document.body.style.overflow = 'hidden';
+  const [y, mo] = month.split('-').map(Number);
+  const shift = (k) => isoDay(new Date(y, mo - 1 + k, 1).getTime());
+  const close = () => { $('cal').innerHTML = ''; document.body.style.overflow = ''; cal.info = false; };
+  const pick = (d) => { state.day = d; close(); render(); };
   $('calScrim').onclick = close;
+  $('calClose').onclick = close;
   $('calPrev').onclick = () => openCalendar(shift(-1));
   $('calNext').onclick = () => openCalendar(shift(1));
-  $('calToday').onclick = () => { state.day = m.today; close(); render(); };
-  for (const b of $('cal').querySelectorAll('[data-d]')) b.onclick = () => { state.day = b.dataset.d; close(); render(); };
+  $('calToday').onclick = () => pick(state.m.today);
+  $('calInfo').onclick = () => { cal.info = !cal.info; openCalendar(cal.month); };
+  for (const b of $('cal').querySelectorAll('[data-metric]')) b.onclick = () => { cal.metric = b.dataset.metric; openCalendar(cal.month); };
+  for (const b of $('cal').querySelectorAll('[data-d]')) b.onclick = () => pick(b.dataset.d);
 }
 
 window.addEventListener('scroll', () => $('top').classList.toggle('scrolled', window.scrollY > 8), { passive: true });

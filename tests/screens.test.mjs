@@ -52,3 +52,16 @@ test('user and band text is escaped', () => {
   assert.doesNotMatch(trendCard({ ic: 'heart', label: '<b>x</b>', value: 1, unit: '', st: { state: 'none' }, points: [], color: '#fff' }), /<b>x<\/b>/);
   assert.match(capsule({ value: null, unit: 'ms', ic: 'pulse', st: { state: 'none' } }), /–/);
 });
+
+test('calendar: Sunday-first month, ring per day, future disabled', async () => {
+  const { calendarHTML, CAL_METRICS } = await import('../calendar.js');
+  const html = calendarHTML(m, DAY, 'strain', DAY, false);
+  assert.match(html, /October 2026/);
+  assert.equal((html.match(/class="cd[^"]*" data-d=/g) || []).length, 31);
+  assert.equal((html.match(/class="cd pad"/g) || []).length, 4); // Oct 1 2026 is a Thursday: 4 leading pads, 35 cells
+  assert.match(html, /aria-label="2026-10-28, Strain 73"/);
+  assert.equal(Object.keys(CAL_METRICS).join(), 'strain,recovery,sleep,stress,energy');
+  const e = model({ records: {}, beats: {}, files: {} }, null);
+  const [y, mo] = e.today.split('-').map(Number);
+  if (new Date(y, mo, 0).getDate() > Number(e.today.slice(8))) assert.match(calendarHTML(e, e.today, 'sleep', e.today, false), /disabled/);
+});
