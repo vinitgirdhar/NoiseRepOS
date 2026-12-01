@@ -1,0 +1,363 @@
+// Noise REP BLE protocol, ported from the reverse-engineered Python client
+// (REA ground/noise-rep/NoiseRep, docs/PROTOCOL.md). Xiaomi-wear-style chunked
+// protobuf over vendor service 16186f00. No auth, no bonding.
+// Read-only: never sends 115 (CONFIRM), so the band keeps its records.
+
+export const SERVICE = '16186f00-0000-1000-8000-00807f9b34fb';
+export const READ = '16186f01-0000-1000-8000-00807f9b34fb';
+export const WRITE = '16186f02-0000-1000-8000-00807f9b34fb';
+export const ACT = '16186f03-0000-1000-8000-00807f9b34fb';
+
+// ---------- protobuf wire ----------
+function readVarint(buf, pos) {
+  let result = 0, mul = 1;
+  for (;;) {
+    if (pos >= buf.length) throw new Error('truncated varint');
+    const b = buf[pos++];
+    result += (b & 0x7f) * mul; // multiply, not shift: epochs exceed 32 bits
+    if (!(b & 0x80)) return [result, pos];
+    mul *= 128;
+  }
+}
+
+export function parse(buf) {
+  const out = [];
+  let pos = 0;
+  while (pos < buf.length) {
+    let tag, v;
+    [tag, pos] = readVarint(buf, pos);
+    const f = Math.floor(tag / 8), wt = tag & 7;
+    if (wt === 0) [v, pos] = readVarint(buf, pos);
+    else if (wt === 2) {
+      let len;
+      [len, pos] = readVarint(buf, pos);
+      if (pos + len > buf.length) throw new Error('truncated field');
+      v = buf.subarray(pos, pos + len);
+      pos += len;
+    } else if (wt === 5) { v = new DataView(buf.buffer, buf.byteOffset + pos, 4).getUint32(0, true); pos += 4; }
+    else if (wt === 1) { v = Number(new DataView(buf.buffer, buf.byteOffset + pos, 8).getBigUint64(0, true)); pos += 8; }
+    else throw new Error(`unsupported wire type ${wt}`);
+    out.push({ f, wt, v });
+  }
+  return out;
+}
+
+const isBytes = (v) => v instanceof Uint8Array;
+export const field = (buf, f, dflt) => parse(buf).find((x) => x.f === f)?.v ?? dflt;
+const fieldAll = (buf, f) => parse(buf).filter((x) => x.f === f).map((x) => x.v);
+function sub(buf, ...path) {
+  let cur = buf;
+  for (const f of path) {
+    if (!isBytes(cur)) return null;
+    cur = field(cur, f);
+    if (cur === undefined) return null;
+  }
+  return isBytes(cur) ? cur : null;
+}
+
+function varint(n) {
+  const out = [];
+  do { let b = n % 128; n = Math.floor(n / 128); out.push(n ? b | 0x80 : b); } while (n);
+  return out;
+}
+export function encode(fields) {
+  const out = [];
+  for (const [f, v] of fields) {
+    if (typeof v === 'number') out.push(...varint(f * 8), ...varint(v));
+    else out.push(...varint(f * 8 + 2), ...varint(v.length), ...v);
+  }
+  return Uint8Array.from(out);
+}
+
+// ---------- commands (byte-exact vs. the vendor capture) ----------
+export const cmd = {
+  deviceInfo: () => encode([[1, 32]]),
+  dataIndex: () => encode([[1, 112], [9, encode([[29, 3]])]]),
+  series: (type, d, metric) => {
+    const date = encode([[1, d.y], [2, d.mo], [3, d.d], [4, d.h], [5, d.mi], [6, d.s]]);
+    return encode([[1, type], [9, encode([[1, encode([[1, date], [2, metric]])]])]]);
+  },
+  ctl117: () => encode([[1, 117]]),
+  ctl123: () => encode([[1, 123], [9, encode([[28, 1]])]]),
+};
+
+// ---------- metrics ----------
+export const METRICS = {
+  0: 'Daily activity', 2: 'Heart rate (bpm)', 4: 'SpO2 (%)', 8: 'Skin temp (°C)',
+  11: 'Standing hours', 12: 'Activity minutes', 14: 'Movement level', 15: 'Sleep',
+  16: 'Naps', 17: 'Health score', 18: 'Activity indicator', 19: 'Respiratory rate (brpm)',
+  20: 'Auto workouts', 21: 'Body battery', 22: 'Stress', 23: 'Band battery (%)',
+  25: 'Post-workout HR', 26: 'Sleep RRI', 27: 'Sleep HRV (ms)',
+};
+// id -> [body field, bytes per sample, scale]; big-endian; all-ones = no reading
+const ARRAY_LAYOUT = {
+  2: [3, 1, 1], 4: [3, 1, 1], 8: [3, 2, 0.01], 11: [3, 1, 1], 12: [3, 1, 1],
+  14: [2, 1, 1], 18: [2, 1, 1], 19: [2, 1, 1], 21: [3, 1, 1], 22: [3, 1, 1],
+  23: [3, 1, 1], 27: [2, 1, 1],
+};
+const STAGE = { 0: 'awake', 1: 'light', 2: 'deep', 3: 'rem' };
+const WORKOUT_KIND = { 0: 'activity', 1: 'walk', 2: 'run' };
+const WORKOUT_LEVEL = { 0: 'low', 1: 'medium', 2: 'high' };
+
+// ---------- decode ----------
+const ascii = (v) => (isBytes(v) ? new TextDecoder().decode(v) : '');
+const pad = (n) => String(n).padStart(2, '0');
+function decodeDate(buf) {
+  const d = { y: field(buf, 1), mo: field(buf, 2), d: field(buf, 3), h: field(buf, 4, 0), mi: field(buf, 5, 0), s: field(buf, 6, 0) };
+  d.iso = `${d.y}-${pad(d.mo)}-${pad(d.d)}T${pad(d.h)}:${pad(d.mi)}:${pad(d.s)}`;
+  return d;
+}
+const epoch = (ts) => new Date(ts * 1000).toISOString();
+const mins = (v) => (typeof v === 'number' ? Math.floor(v / 60) : null);
+
+function u16be(v, max = Infinity) {
+  if (!isBytes(v) || v.length < 2) return null;
+  const n = Math.min(v.length >> 1, max), out = [];
+  for (let i = 0; i < n; i++) out.push((v[i * 2] << 8) | v[i * 2 + 1]);
+  return out;
+}
+function array(v, width, scale) {
+  if (!isBytes(v)) return [];
+  const blank = width === 1 ? 0xff : 0xffff, out = [];
+  for (let i = 0; i + width <= v.length; i += width) {
+    const x = width === 1 ? v[i] : (v[i] << 8) | v[i + 1];
+    out.push(x === blank ? 0 : scale === 1 ? x : Math.round(x * scale * 100) / 100);
+  }
+  return out;
+}
+const listItems = (body, f) => { const h = sub(body, f); return h ? fieldAll(h, 1) : []; };
+
+function findBody(payload) {
+  const container = field(payload, 9);
+  if (!isBytes(container)) throw new Error('no series container');
+  for (const { wt, v: body } of parse(container)) {
+    if (wt !== 2) continue;
+    let entry;
+    try { entry = field(body, 1); } catch { continue; }
+    if (!isBytes(entry)) continue;
+    const dateBuf = field(entry, 1), metric = field(entry, 2);
+    if (isBytes(dateBuf) && metric !== undefined) return { metric, date: decodeDate(dateBuf), body };
+  }
+  throw new Error('no series body');
+}
+
+function decodeDaily(body) {
+  const ch = { steps: 3, distance_m: 5, calories: 7, active_calories: 15 };
+  const totalF = { steps: 9, calories: 10, active_calories: 13 };
+  const channels = {}, totals = {};
+  for (const [name, f] of Object.entries(ch)) {
+    const vals = u16be(field(body, f), 24);
+    if (!vals) continue;
+    channels[name] = vals;
+    const scalar = totalF[name] && field(body, totalF[name]);
+    totals[name] = typeof scalar === 'number' ? scalar : vals.reduce((a, b) => a + b, 0);
+  }
+  return { channels, totals };
+}
+
+function decodeSleep(body) {
+  const entry = field(body, 3), wake = field(body, 4);
+  if (!field(body, 2) || !entry || !wake) return null;
+  return {
+    bedtime: epoch(entry), wake: epoch(wake), total_min: mins(field(body, 5)),
+    deep_min: mins(field(body, 12)), light_min: mins(field(body, 11)), rem_min: mins(field(body, 13)),
+    awake_min: mins(field(body, 10)), score: field(body, 9) ?? null, latency_min: mins(field(body, 7)),
+    efficiency: field(body, 8) ?? null, in_bed_min: mins(field(body, 6)),
+    stages: listItems(body, 14).filter((i) => field(i, 1)).map((i) => ({ start: epoch(field(i, 1)), stage: STAGE[field(i, 3, 0)] ?? 'unknown' })),
+  };
+}
+
+export function decodeFitness(payload) {
+  const { metric, date, body } = findBody(payload);
+  const rec = { metric, name: METRICS[metric] ?? `Channel ${metric}`, date: date.iso };
+  if (metric === 15) return { ...rec, sleep: decodeSleep(body) };
+  if (metric === 16) return { ...rec, naps: listItems(body, 2).filter((i) => field(i, 1) && field(i, 2) && field(i, 3)).map((i) => ({ start: epoch(field(i, 2)), end: epoch(field(i, 3)), total_min: mins(field(i, 4)) })) };
+  if (metric === 20) return { ...rec, workouts: listItems(body, 2).filter((i) => field(i, 3)).map((i) => ({ start: epoch(field(i, 3)), kind: WORKOUT_KIND[field(i, 1, 0)] ?? 'activity', duration_s: field(i, 4) ?? null, level: WORKOUT_LEVEL[field(i, 2, 0)] ?? null, steps: field(i, 5) ?? null, kcal: field(i, 6) ?? null })) };
+  if (metric === 0) return { ...rec, ...decodeDaily(body) };
+  if (metric === 17) return { ...rec, health_score: field(body, 2) ?? null, sedentary_min: mins(field(body, 3)) };
+  const layout = ARRAY_LAYOUT[metric];
+  const samples = layout ? array(field(body, layout[0]), layout[1], layout[2]) : (isBytes(field(body, 3)) ? [...field(body, 3)] : []);
+  const out = { ...rec, interval_s: samples.length && 86400 % samples.length === 0 ? 86400 / samples.length : null, samples };
+  if (metric === 2 && field(body, 6)) out.resting_hr = field(body, 6);
+  if (!layout && !samples.length && isBytes(field(body, 2))) out.raw_hex = hex(field(body, 2));
+  return out;
+}
+
+export function decodePayload(p) {
+  const type = field(p, 1), status = field(p, 100);
+  if (status !== undefined) return { kind: 'status', type, status };
+  if (type === 32) {
+    const di = sub(p, 4, 1);
+    if (!di) throw new Error('no device info');
+    return { kind: 'device', firmware: ascii(field(di, 1)), serial: ascii(field(di, 2)), mac: ascii(field(di, 3)), model: ascii(field(di, 4)) };
+  }
+  if (type === 112) {
+    const c = sub(p, 9, 2);
+    if (!c) throw new Error('no index');
+    return { kind: 'index', records: fieldAll(c, 1).map((e) => ({ date: decodeDate(field(e, 1)), metric: field(e, 2) })) };
+  }
+  if (type === 113 || type === 115) return { kind: 'fitness', ...decodeFitness(p) };
+  if (type === 4097) {
+    const f = sub(p, 16, 1);
+    if (!f) throw new Error('no file');
+    return { kind: 'file', name: ascii(field(f, 1)), bytes: field(f, 2, new Uint8Array()), flag: field(f, 3, 0) };
+  }
+  return { kind: 'unknown', type };
+}
+
+export const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, '0')).join(' ');
+
+// ---------- chunked transport over Web Bluetooth ----------
+const ACK_START = Uint8Array.of(0, 0, 1, 1);
+const ACK_END = Uint8Array.of(0, 0, 1, 0);
+const timeout = (ms, what) => new Promise((_, rej) => setTimeout(() => rej(new Error(`timeout: ${what}`)), ms));
+
+export class Band {
+  constructor(chars, log = () => {}) {
+    this.chars = chars; // uuid -> BluetoothRemoteGATTCharacteristic
+    this.log = log;
+    this.q = Promise.resolve(); // Web Bluetooth allows one GATT op at a time
+    this.streams = {};
+    this.msgs = [];
+    this.waiters = [];
+    this.ack = null;
+  }
+
+  write(uuid, bytes) {
+    const c = this.chars[uuid];
+    // Safari polyfills (BEACIO) may lack properties or the newer write methods.
+    const w = c.properties?.writeWithoutResponse && c.writeValueWithoutResponse ? 'writeValueWithoutResponse'
+      : c.writeValueWithResponse ? 'writeValueWithResponse' : 'writeValue';
+    const op = this.q.then(() => c[w](bytes));
+    this.q = op.catch(() => {});
+    return op;
+  }
+
+  onNotify(uuid, data) {
+    this.log(`<- ${hex(data)}`);
+    if (data.length < 3) return;
+    const idx = data[0] | (data[1] << 8);
+    if (idx === 0) {
+      if (data[2] === 0) { // band starts a transfer
+        this.streams[uuid] = { n: data.length >= 6 ? data[4] | (data[5] << 8) : 0, parts: {} };
+        this.write(uuid, ACK_START).catch((e) => this.log(`ack error ${e}`));
+      } else if (data[2] === 1 && data.length >= 4 && this.ack) this.ack(data[3]); // 1 start, 0 end, 2 NACK
+      return;
+    }
+    const s = this.streams[uuid];
+    if (!s) return;
+    s.parts[idx] = data.slice(2);
+    if (s.n && Object.keys(s.parts).length >= s.n) {
+      delete this.streams[uuid];
+      const keys = Object.keys(s.parts).map(Number).sort((a, b) => a - b);
+      const full = new Uint8Array(keys.reduce((n, k) => n + s.parts[k].length, 0));
+      let o = 0;
+      for (const k of keys) { full.set(s.parts[k], o); o += s.parts[k].length; }
+      this.write(uuid, ACK_END).catch((e) => this.log(`ack error ${e}`));
+      const w = this.waiters.shift();
+      w ? w(full) : this.msgs.push(full);
+    }
+  }
+
+  async send(payload, size = 242, ms = 6000) {
+    const n = Math.max(1, Math.ceil(payload.length / size));
+    const started = new Promise((res, rej) => { this.ack = (st) => (st === 1 ? res() : st === 2 ? rej(new Error('band NACK')) : null); });
+    this.log(`-> ${hex(payload)}`);
+    await this.write(WRITE, Uint8Array.of(0, 0, 0, 0, n & 0xff, n >> 8));
+    try { await Promise.race([started, timeout(ms, 'start ack')]); } finally { this.ack = null; }
+    for (let i = 0; i < n; i++) {
+      const chunk = payload.subarray(i * size, (i + 1) * size);
+      const frame = new Uint8Array(2 + chunk.length);
+      frame[0] = (i + 1) & 0xff; frame[1] = (i + 1) >> 8; frame.set(chunk, 2);
+      await this.write(WRITE, frame);
+    }
+  }
+
+  recv(ms = 10000) {
+    if (this.msgs.length) return Promise.resolve(this.msgs.shift());
+    return new Promise((res, rej) => {
+      const t = setTimeout(() => { this.waiters = this.waiters.filter((w) => w !== done); rej(new Error('timeout: reply')); }, ms);
+      const done = (m) => { clearTimeout(t); res(m); };
+      this.waiters.push(done);
+    });
+  }
+}
+
+// ---------- sync choreography (read-only) ----------
+export async function sync(band, progress = () => {}, fileWaitMs = 12000) {
+  const out = { device: null, index: [], records: [], files: [], unknown: [] };
+  const take = (d) => {
+    if (d.kind === 'device') out.device = d;
+    else if (d.kind === 'index') out.index = d.records;
+    else if (d.kind === 'fitness') out.records.push(d);
+    else if (d.kind === 'file') out.files.push({ name: d.name, size: d.bytes.length, flag: d.flag, hex: hex(d.bytes) });
+  };
+  async function ask(payload, label) {
+    const expected = field(payload, 1);
+    try {
+      await band.send(payload);
+      const end = Date.now() + 6000;
+      while (Date.now() < end) {
+        const reply = await band.recv(end - Date.now());
+        let d;
+        try { d = decodePayload(reply); } catch (e) { out.unknown.push({ label, error: String(e), hex: hex(reply) }); continue; }
+        take(d);
+        if (field(reply, 1) === expected) return d;
+      }
+    } catch (e) { band.log(`${label}: ${e.message}`); }
+    return null;
+  }
+
+  progress('device info');
+  await ask(cmd.deviceInfo(), 'device');
+  progress('data index');
+  await ask(cmd.dataIndex(), 'index');
+  const recs = out.index.length ? out.index
+    : [2, 4, 8, 14, 18, 19, 17, 0, 21, 22, 23, 26, 27, 25, 11, 12, 15, 16, 20].map((metric) => ({ metric, date: todayMidnight() }));
+  for (const [i, r] of recs.entries()) {
+    progress(`${METRICS[r.metric] ?? r.metric} ${r.date.iso.slice(0, 10)} (${i + 1}/${recs.length})`);
+    await ask(cmd.series(113, r.date, r.metric), `series-${r.metric}`);
+  }
+  progress('workout list / files');
+  await ask(cmd.ctl123(), 'ctl123');
+  await ask(cmd.ctl117(), 'ctl117');
+  for (;;) { // band pushes 4097 files after 117
+    try {
+      const p = await band.recv(fileWaitMs);
+      try { take(decodePayload(p)); } catch (e) { out.unknown.push({ label: 'push', error: String(e), hex: hex(p) }); }
+    } catch { break; }
+  }
+  return out;
+}
+
+function todayMidnight() {
+  const t = new Date();
+  return decodeDate(encode([[1, t.getFullYear()], [2, t.getMonth() + 1], [3, t.getDate()]]));
+}
+
+const bytesOf = (v) => (v instanceof ArrayBuffer ? new Uint8Array(v.slice(0)) : new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength)));
+
+export async function connect(log) {
+  let device;
+  try {
+    device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Noise' }], optionalServices: [SERVICE] });
+  } catch (e) {
+    if (e.name !== 'TypeError' && e.name !== 'NotSupportedError') throw e; // user cancel etc.
+    log(`name filter unsupported (${e.message}); showing all devices`);
+    device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE] });
+  }
+  log(`selected ${device.name}`);
+  const server = await device.gatt.connect();
+  const svc = await server.getPrimaryService(SERVICE);
+  const chars = {};
+  const band = new Band(chars, log);
+  for (const uuid of [READ, WRITE, ACT]) {
+    const c = await svc.getCharacteristic(uuid);
+    chars[uuid] = c;
+    if (c.properties?.notify !== false) {
+      c.addEventListener('characteristicvaluechanged', (e) => band.onNotify(uuid, bytesOf(e.target?.value ?? c.value)));
+      try { await c.startNotifications(); } catch (e) { log(`notify ${uuid.slice(4, 8)}: ${e.message}`); }
+    }
+  }
+  return { device, band };
+}
