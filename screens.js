@@ -1,100 +1,115 @@
-// The four health screens. Each takes the view model (store.js) and returns HTML.
-import { ring, tile, sparkline, bars, lineChart, hypnogram, hbars, esc, hm, tm, num, C, recoveryColor, STAGE_COLOR } from './ui.js';
+// Screens: Home (health dashboard), Recovery / Strain / Sleep detail pages, Journal + Fitness placeholders.
+import { ring, energyBar, stressGauge, capsule, trendCard, hypnogram, hrLine, icon, esc, hm, hmShort, tm, num, C } from './ui.js';
 import { MIN_BASELINE } from './scores.js';
 
-const dayLabel = (day, today) => (day === today ? 'Today'
-  : new Date(`${day}T12:00:00`).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' }));
-const card = (title, body, extra = '') => `<section class="card glass">${title ? `<h3>${title}${extra}</h3>` : ''}${body}</section>`;
-const src = (x) => (x?.source ? `<span class="src">${esc(x.source)}</span>` : '');
+const recStops = (v) => (v == null ? ['#55565c', '#55565c'] : v >= 67 ? ['#c6e84a', '#5fd068'] : v >= 34 ? ['#ffd23f', '#c6e84a'] : ['#ff5a4e', '#ffd23f']);
+const STRAIN = ['#ffd23f', '#f2884b'], SLEEP = ['#a9b8ff', '#6a5cf0'];
+const hhmm = (m) => (m == null ? null : `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, '0')}`);
 
-function insight(s, d, prev) {
-  if (!d.steps && !d.sleep && !d.hr) return 'Connect your band and sync to start building your baseline.';
-  const parts = [];
-  if (s.recovery == null) parts.push(`Recovery is calibrating: ${s.baselineNights} of ${MIN_BASELINE} nights of baseline.`);
-  else parts.push(s.recovery >= 67 ? 'Recovered — a good day to push.' : s.recovery >= 34 ? 'Moderately recovered — train, but listen to your body.' : 'Low recovery — prioritise rest today.');
-  if (d.hrv && prev?.hrv) parts.push(`HRV ${d.hrv > prev.hrv ? 'up' : 'down'} ${Math.abs(Math.round(d.hrv - prev.hrv))} ms vs yesterday.`);
-  if (s.sleepDebt) parts.push(`Sleep debt this week: ${hm(s.sleepDebt)}.`);
-  return parts.join(' ');
+function greeting(name) {
+  const h = new Date().getHours();
+  return `Good ${h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}${name ? `, ${esc(name)}` : ''}!`;
 }
 
-export function today(m, day, live) {
-  const s = m.score(day), d = m.daily(day), r14 = m.range(14, day), prev = r14.at(-2);
-  const col = (k) => r14.map((x) => x[k] ?? null);
-  const rec = s.recovery, st = s.strain?.score, perf = s.sleepPerformance;
-  const liveStrip = live ? `<section class="card glass live"><span class="beat" style="--c:${C.heart}"></span>
-    <div><b>${num(live.heart_rate)}</b><small>bpm</small></div><div><b>${num(live.spo2)}</b><small>% SpO₂</small></div>
-    <div><b>${num(live.stress)}</b><small>stress</small></div><div><b>${num(live.steps)}</b><small>steps</small></div></section>` : '';
-  return `<header class="hero"><p class="eyebrow">${esc(dayLabel(day, m.today))}</p>
-    <div class="rings">
-      ${ring({ pct: rec, color: recoveryColor(rec), value: rec == null ? `${s.baselineNights}/${MIN_BASELINE}` : `${Math.round(rec)}%`, label: rec == null ? 'Calibrating' : 'Recovery', size: 104 })}
-      ${ring({ pct: st, color: C.strain, value: st == null ? '–' : num(st, 1), label: 'Strain', size: 104 })}
-      ${ring({ pct: perf, color: C.sleep, value: perf == null ? '–' : `${perf}%`, label: 'Sleep', size: 104 })}
-    </div><p class="insight">${esc(insight(s, d, prev))}</p></header>
-    ${liveStrip}
-    <div class="tiles">
-      ${tile({ label: 'HRV', value: num(d.hrv), unit: 'ms', color: C.hrv, series: col('hrv'), note: s.night.hrv?.source })}
-      ${tile({ label: 'Resting HR', value: num(d.rhr), unit: 'bpm', color: C.heart, series: col('rhr') })}
-      ${tile({ label: 'Sleep', value: hm(d.sleep), color: C.sleep, series: col('sleep') })}
-      ${tile({ label: 'Respiratory', value: num(d.resp), unit: 'rpm', color: C.hrv, series: col('resp') })}
-      ${tile({ label: 'SpO₂', value: num(d.spo2), unit: '%', color: C.spo2, series: col('spo2') })}
-      ${tile({ label: 'Skin temp', value: num(d.temp, 1), unit: '°C', color: C.temp, series: col('temp') })}
-      ${tile({ label: 'Stress', value: num(d.stress), color: C.stress, series: col('stress') })}
-      ${tile({ label: 'Body battery', value: num(d.battery), color: C.green, series: col('battery') })}
-      ${tile({ label: 'Steps', value: num(d.steps), color: C.strain, series: col('steps') })}
-      ${tile({ label: 'Calories', value: num(d.calories), unit: 'kcal', color: C.temp, series: col('calories') })}
-    </div>`;
+/** Rule-based coaching line from today's numbers (no invented values). */
+function insight(s, d) {
+  if (!d.steps && !d.sleep && !d.hr) return ['👋', 'Let’s get your first sync', 'Tap the band button above, pick your Noise band, and your day fills in here.'];
+  if (s.recovery == null) return ['🌱', 'Building your baseline', `Recovery needs ${MIN_BASELINE} nights of your own HRV and resting heart rate to compare against. ${s.baselineNights} of ${MIN_BASELINE} so far — keep wearing the band to sleep and sync each morning.`];
+  if (s.recovery >= 67) return ['💪', 'Green light to push', `Recovery is ${Math.round(s.recovery)}%. Your body has bounced back — a good day for a harder session.`];
+  if (s.recovery >= 34) return ['🏋️', 'Keep today’s push controlled', `Recovery is ${Math.round(s.recovery)}%. Train as planned but don’t chase personal bests.`];
+  return ['🛌', 'Make today a recovery day', `Recovery is ${Math.round(s.recovery)}%. Light movement, early night, plenty of water.`];
 }
 
-export function sleep(m, day) {
-  const s = m.score(day), n = s.night, sl = n.sleep;
-  if (!sl) return `<header class="hero"><p class="eyebrow">${esc(dayLabel(day, m.today))}</p><h1>Sleep</h1></header>${card('', '<div class="empty">No sleep found for this night yet. Sync in the morning before opening NoiseFit.</div>')}`;
-  const start = sl.fell_asleep ?? Date.parse(sl.bedtime), end = sl.woke_up ?? Date.parse(sl.wake);
-  const stages = [['Awake', sl.awake_min, STAGE_COLOR.awake], ['REM', sl.rem_min, STAGE_COLOR.rem], ['Light', sl.light_min, STAGE_COLOR.light], ['Deep', sl.deep_min, STAGE_COLOR.deep]];
-  return `<header class="hero"><p class="eyebrow">${esc(dayLabel(day, m.today))}</p><h1>${hm(sl.total_min)}</h1>
-    <p class="sub">${tm(start)} → ${tm(end)} · ${s.sleepPerformance ?? '–'}% of your ${hm(s.sleepNeed)} need</p></header>
-    ${card('Stages', hypnogram(sl.stages, sl.wake ? Date.parse(sl.wake) || sl.wake : end), src(sl))}
-    ${card('Breakdown', hbars(stages.map(([l, v, c]) => [l, v, c, hm(v)])))}
-    <div class="tiles">
-      ${tile({ label: 'Efficiency', value: num(sl.efficiency), unit: '%', color: C.sleep, series: m.range(14, day).map(() => null) })}
-      ${tile({ label: 'Fell asleep in', value: num(sl.latency_min), unit: 'min', color: C.sleep, series: [] })}
-      ${tile({ label: 'Night HRV', value: num(n.hrv?.value), unit: 'ms', color: C.hrv, series: m.range(14, day).map((x) => x.hrv ?? null), note: n.hrv?.source })}
-      ${tile({ label: 'Resting HR', value: num(n.rhr?.value), unit: 'bpm', color: C.heart, series: m.range(14, day).map((x) => x.rhr ?? null), note: n.rhr?.source })}
-      ${tile({ label: 'Sleep debt (7d)', value: hm(s.sleepDebt), color: C.yellow, series: [] })}
-      ${tile({ label: 'Respiratory', value: num(m.daily(day).resp), unit: 'rpm', color: C.hrv, series: m.range(14, day).map((x) => x.resp ?? null) })}
-    </div>`;
+function timeline(m, day) {
+  const sl = m.night(day).sleep, s = m.score(day), out = [];
+  if (sl) out.push({ t: sl.fell_asleep ?? Date.parse(sl.bedtime), ic: 'bed', ring: SLEEP[1], title: 'Primary sleep', sub: `${s.sleepPerformance ?? '–'}% · ${hm(sl.total_min)}`, go: 'sleep' });
+  for (const w of m.rec(20, day)?.workouts ?? []) out.push({ t: Date.parse(w.start), ic: 'run', ring: C.orange, title: `${w.kind[0].toUpperCase()}${w.kind.slice(1)}`, sub: `${w.duration_s ? Math.round(w.duration_s / 60) : '–'} min · ${num(w.steps)} steps`, go: 'strain' });
+  return out.sort((a, b) => b.t - a.t);
 }
 
-export function activity(m, day) {
-  const s = m.score(day), d = m.daily(day), hr = m.rec(2, day), steps = m.rec(0, day)?.channels?.steps;
-  const t0 = new Date(`${day}T00:00:00`).getTime();
-  const pts = hr ? hr.samples.map((v, i) => [t0 + i * hr.interval_s * 1000, v]).filter(([, v]) => v > 0) : [];
-  const zones = s.strain?.minutes ?? [0, 0, 0, 0, 0];
-  const zc = ['#60a5fa', '#34d399', '#fbbf24', '#fb923c', '#fb7185'];
-  const wo = m.rec(20, day)?.workouts ?? [];
-  return `<header class="hero"><p class="eyebrow">${esc(dayLabel(day, m.today))}</p>
-    <div class="rings">${ring({ pct: s.strain?.score, color: C.strain, value: s.strain ? num(s.strain.score, 1) : '–', label: 'Day strain', size: 140, stroke: 12 })}</div>
-    <p class="sub">${num(d.steps)} steps · ${d.distance != null ? (d.distance / 1000).toFixed(2) : '–'} km · ${num(d.activeCal)} active kcal</p></header>
-    ${card('Heart rate', pts.length ? lineChart(pts, C.heart, { start: pts[0][0], end: pts.at(-1)[0] }) : '<div class="empty">No heart-rate readings</div>')}
-    ${card('Heart-rate zones', hbars(zones.map((v, i) => [`Zone ${i + 1}`, v, zc[i], `${Math.round(v)} min`])), s.hrmax ? `<span class="src">HRmax ${s.hrmax}</span>` : '')}
-    ${card('Steps by hour', steps ? bars(steps, C.strain, { labels: steps.map((_, i) => (i % 6 === 0 ? `${i}h` : '')) }) : '<div class="empty">No step data</div>')}
-    ${card('Workouts', wo.length ? wo.map((w) => `<div class="row"><b>${esc(w.kind)}</b><span>${tm(Date.parse(w.start))} · ${w.duration_s ? Math.round(w.duration_s / 60) : '–'} min · ${num(w.steps)} steps · ${num(w.kcal)} kcal</span></div>`).join('')
-      : '<div class="empty">No workouts detected. Your band auto-detects walks and runs after 5 min of continuous activity.</div>')}`;
+export function home(m, day, ctx) {
+  const s = m.score(day), d = m.daily(day), live = day === m.today ? ctx.live : null;
+  const [emoji, title, body] = insight(s, d);
+  const st = (k) => m.status(k, day);
+  const rec = s.recovery, strain = s.strain?.score ?? null;
+  const target = rec == null ? null : rec >= 67 ? [40, 70] : rec >= 34 ? [25, 50] : [10, 30]; // OWN: recovery-scaled strain target
+  const sub = ctx.connected ? `Band connected${live?.battery != null ? ` · ${live.battery}% battery` : ''}`
+    : m.history.lastSync ? `Band offline · synced ${new Date(m.history.lastSync).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : 'Band not connected yet';
+  const events = timeline(m, day);
+  const stressNow = live?.stress ?? d.stressNow;
+  return `<section class="greet"><h1>${greeting(ctx.name)}</h1><p class="sub"><span class="led ${ctx.connected ? 'on' : ''}"></span>${esc(sub)}</p></section>
+  <section class="rings">
+    <button data-go="strain">${ring({ pct: strain, stops: STRAIN, value: strain == null ? '–' : Math.round(strain), label: 'Strain', target })}</button>
+    <button data-go="recovery">${ring({ pct: rec, stops: recStops(rec), value: rec == null ? `${s.baselineNights}/${MIN_BASELINE}` : Math.round(rec), unit: rec == null ? '' : '%', label: 'Recovery' })}</button>
+    <button data-go="sleep">${ring({ pct: s.sleepPerformance, stops: SLEEP, value: s.sleepPerformance ?? '–', label: 'Sleep' })}</button>
+  </section>
+  <button class="card insight" data-go="recovery"><h3><span>${emoji}</span>${esc(title)}</h3><p>${esc(body)}</p>
+    <div class="ins-foot"><span>${m.history.lastSync ? tm(m.history.lastSync) : ''}</span><span class="round">${icon('arrow')}</span></div></button>
+  ${live ? `<section class="card livebar"><span class="beat"></span><div><b>${num(live.heart_rate)}</b><small>bpm now</small></div><div><b>${num(live.spo2)}</b><small>SpO₂</small></div><div><b>${num(live.steps)}</b><small>steps</small></div></section>` : ''}
+  <h2>Stress &amp; Energy</h2>
+  <section class="card stress"><div><h4>Today’s stress</h4><p class="muted">${live?.stress != null ? 'Live from your band' : d.stress != null ? `Average ${Math.round(d.stress)}` : 'No readings yet'}</p></div>${stressGauge(stressNow)}</section>
+  ${energyBar(d.battery)}
+  <h2>Health Monitor</h2>
+  <section class="caps">
+    ${capsule({ value: d.resp, unit: 'rpm', ic: 'lungs', st: st('resp') })}
+    ${capsule({ value: d.rhr, unit: 'bpm', ic: 'heart', st: st('rhr') })}
+    ${capsule({ value: d.hrv, unit: 'ms', ic: 'pulse', st: st('hrv') })}
+    ${capsule({ value: d.spo2, unit: '%', ic: 'drop', st: st('spo2') })}
+    ${capsule({ value: d.temp, unit: '°C', ic: 'thermo', st: st('temp') })}
+    ${capsule({ value: hhmm(d.sleep), unit: 'hrs', ic: 'bed', st: st('sleep') })}
+  </section>
+  <h2>Timeline</h2><p class="muted h2sub">${events.length} event${events.length === 1 ? '' : 's'}</p>
+  <section class="card tl">${events.length ? events.map((e) => `<button class="tl-row" data-go="${e.go}"><span class="tl-ic" style="--c:${e.ring}">${icon(e.ic)}</span>
+    <span class="tl-txt"><small>${tm(e.t)}</small><b>${esc(e.title)}</b><span>${esc(e.sub)}</span></span>${icon('arrow', 'tl-go')}</button>`).join('')
+    : '<p class="muted pad">Sleep and workouts from your band show up here.</p>'}</section>`;
 }
 
-export function trends(m, n) {
-  const r = m.range(n), lab = r.map((x, i) => (i === 0 || i === r.length - 1 || (n <= 7) ? new Date(`${x.day}T12:00:00`).toLocaleDateString([], { day: 'numeric', month: n <= 7 ? undefined : 'short', weekday: n <= 7 ? 'narrow' : undefined }) : ''));
-  const block = (title, key, color, fmt = (v) => num(v), unit = '') => {
-    const v = r.map((x) => x[key] ?? null), have = v.filter((x) => x != null);
-    const avg = have.length ? have.reduce((a, b) => a + b, 0) / have.length : null;
-    return card(title, bars(v, color, { labels: lab, h: 80 }), `<span class="src">avg ${avg == null ? '–' : fmt(avg) + unit}</span>`);
-  };
-  return `<header class="hero"><h1>Trends</h1><div class="seg glass"><button data-range="7" class="${n === 7 ? 'on' : ''}">7 days</button><button data-range="30" class="${n === 30 ? 'on' : ''}">30 days</button></div></header>
-    ${block('Recovery', 'recovery', C.green, (v) => Math.round(v), '%')}
-    ${block('Strain', 'strain', C.strain, (v) => num(v, 1))}
-    ${block('Sleep', 'sleep', C.sleep, hm)}
-    ${block('HRV', 'hrv', C.hrv, (v) => num(v), ' ms')}
-    ${block('Resting HR', 'rhr', C.heart, (v) => num(v), ' bpm')}
-    ${block('Steps', 'steps', C.strain)}
-    ${block('SpO₂', 'spo2', C.spo2, (v) => num(v), '%')}
-    ${block('Stress', 'stress', C.stress)}`;
+// ---------- detail pages ----------
+const fmt = {
+  pct: (v) => (v == null ? 'No data' : Math.round(v)), one: (v) => (v == null ? 'No data' : num(v, 1)), int: (v) => (v == null ? 'No data' : num(v)),
+  dur: (v) => (v == null ? 'No data' : hmShort(v)),
+};
+const PAGES = {
+  recovery: { color: C.green, cards: [
+    ['recovery', 'sprout', 'Recovery Score', '%', fmt.pct], ['hrv', 'pulse', 'Resting HRV', 'ms', fmt.one], ['rhr', 'heart', 'Resting HR', 'bpm', fmt.one],
+    ['resp', 'lungs', 'Respiratory Rate', 'rpm', fmt.one], ['spo2', 'drop', 'Oxygen Saturation', '%', fmt.one], ['temp', 'thermo', 'Wrist Temperature', '°C', fmt.one]] },
+  strain: { color: C.orange, cards: [
+    ['strain', 'gauge', 'Strain Score', '%', fmt.pct], ['exercise', 'clock', 'Exercise Duration', '', fmt.dur], ['dayHr', 'heart', 'Daytime HR', 'bpm', fmt.int],
+    ['calories', 'flame', 'Total Energy', 'kcal', fmt.int], ['steps', 'steps', 'Step Count', '', fmt.int]] },
+  sleep: { color: C.periwinkle, cards: [
+    ['sleepPerf', 'zzz', 'Sleep Score', '%', fmt.pct], ['sleep', 'clock', 'Time Asleep', '', fmt.dur], ['rem', 'moon', 'REM sleep', '', fmt.dur],
+    ['deep', 'moon', 'Deep Sleep', '', fmt.dur], ['dip', 'heart', 'Heart Rate Dip', '%', fmt.pct], ['sleepDebt', 'bank', 'Sleep Debt (7d)', '', fmt.dur]] },
+};
+
+function hero(kind, m, day) {
+  const s = m.score(day), d = m.daily(day);
+  if (kind === 'recovery') {
+    const r = s.recovery;
+    return `<section class="hero">${ring({ pct: r, stops: recStops(r), value: r == null ? `${s.baselineNights}/${MIN_BASELINE}` : Math.round(r), unit: r == null ? '' : '%', label: r == null ? 'Calibrating' : 'Recovery' })}
+      <p class="muted">${r == null ? `Needs ${MIN_BASELINE} nights of baseline. HRV leads the score, then resting HR and sleep.` : 'HRV-led score vs your last 30 nights.'}</p></section>`;
+  }
+  if (kind === 'strain') {
+    const pts = m.hrPairs(day), z = s.strain?.minutes, zmax = z ? Math.max(1, ...z) : 1;
+    return `<section class="hero">${ring({ pct: s.strain?.score, stops: STRAIN, value: s.strain ? Math.round(s.strain.score) : '–', label: 'Strain' })}</section>
+      ${pts.length ? `<section class="card pad">${hrLine(pts)}</section>` : ''}
+      ${z ? `<section class="card zones">${z.map((v, i) => `<div><span>Zone ${i + 1}</span><i style="--w:${(v / zmax) * 100}%;--c:${['#6e8cff', '#5fd068', '#ffd23f', '#f2884b', '#ff5a4e'][i]}"></i><b>${Math.round(v)}m</b></div>`).join('')}</section>` : ''}`;
+  }
+  const sl = m.night(day).sleep;
+  if (!sl) return '<section class="hero"><p class="muted">No sleep found for this night. Sync in the morning before opening NoiseFit.</p></section>';
+  const end = sl.woke_up ?? Date.parse(sl.wake);
+  return `<section class="hero"><h1 class="big">${hm(sl.total_min)}</h1><p class="muted">${tm(sl.fell_asleep ?? Date.parse(sl.bedtime))} → ${tm(end)} · ${d.sleepPerf ?? '–'}% of need</p></section>
+    <section class="card pad">${hypnogram(sl.stages, end)}<p class="src">${esc(sl.source)}</p></section>`;
 }
+
+export function detail(kind, m, day) {
+  const p = PAGES[kind], d = m.daily(day);
+  return `<div class="page page-${kind}">${hero(kind, m, day)}<h2>Trends</h2>
+    ${p.cards.map(([key, ic, label, unit, f]) => {
+    const calibrating = key === 'recovery' && d.recovery == null && (d.hrv != null || d.rhr != null);
+    const st = calibrating ? { state: 'baseline' } : m.status(key, day);
+    return trendCard({ ic, label, value: calibrating ? 'Calibrating' : f(d[key]), unit: calibrating ? '' : unit, st, points: m.trend(key, day), color: p.color });
+  }).join('')}</div>`;
+}
+export const TITLES = { recovery: 'Recovery', strain: 'Strain', sleep: 'Sleep' };
+
+export const placeholder = (ic, title, text) => `<section class="soon">${icon(ic)}<h1>${esc(title)}</h1><p class="muted">${esc(text)}</p><span class="chip">Under development</span></section>`;
