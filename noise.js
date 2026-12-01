@@ -312,8 +312,14 @@ export async function sync(band, progress = () => {}, fileWaitMs = 12000) {
   await ask(cmd.deviceInfo(), 'device');
   progress('data index');
   await ask(cmd.dataIndex(), 'index');
-  const recs = out.index.length ? out.index
-    : [2, 4, 8, 14, 18, 19, 17, 0, 21, 22, 23, 26, 27, 25, 11, 12, 15, 16, 20].map((metric) => ({ metric, date: todayMidnight() }));
+  const listed = out.index.length ? out.index
+    : [2, 4, 8, 14, 18, 19, 17, 0, 21, 22, 23, 26, 27, 25, 11, 12].map((metric) => ({ metric, date: todayMidnight() }));
+  // Sleep / naps / auto workouts are often missing from the index; ask anyway (read-only).
+  const days = [...new Map(listed.map((r) => [r.date.iso, r.date])).values()];
+  const extra = days.flatMap((date) => [15, 16, 20]
+    .filter((m) => !listed.some((r) => r.metric === m && r.date.iso === date.iso))
+    .map((metric) => ({ metric, date })));
+  const recs = [...listed, ...extra];
   for (const [i, r] of recs.entries()) {
     progress(`${METRICS[r.metric] ?? r.metric} ${r.date.iso.slice(0, 10)} (${i + 1}/${recs.length})`);
     await ask(cmd.series(113, r.date, r.metric), `series-${r.metric}`);
@@ -327,6 +333,7 @@ export async function sync(band, progress = () => {}, fileWaitMs = 12000) {
       try { take(decodePayload(p)); } catch (e) { out.unknown.push({ label: 'push', error: String(e), hex: hex(p) }); }
     } catch { break; }
   }
+  if (!out.device) await ask(cmd.deviceInfo(), 'device-retry');
   return out;
 }
 

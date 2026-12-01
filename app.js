@@ -16,7 +16,9 @@ function merge(history, res) {
   for (const r of res.records) records[`${r.metric}|${r.date}`] = r; // newer sync wins
   const files = { ...history.files };
   for (const f of res.files) files[f.name] = f;
-  return { records, files, device: res.device ?? history.device, lastSync: new Date().toISOString() };
+  // Last sync's log + undecoded frames ride along in Export JSON for debugging.
+  return { records, files, device: res.device ?? history.device, lastSync: new Date().toISOString(),
+    lastSyncDebug: { unknown: res.unknown, log: $('log').textContent.slice(0, 30000) } };
 }
 
 // Zeros are "no reading" on this band, never real values.

@@ -92,8 +92,9 @@ test('sync runs the read-only choreography and never confirms (115)', async () =
     async recv() { if (replies.length) return replies.shift(); throw new Error('timeout'); },
   };
   const out = await sync(band, () => {}, 1);
-  assert.equal(sent.filter((t) => t === 113).length, 16); // one per index record
+  assert.equal(sent.filter((t) => t === 113).length, 16 + 3); // index records + sleep/naps/workouts
   assert.ok(!sent.includes(115));
+  assert.equal(sent.filter((t) => t === 32).length, 2); // device info retried when missed
   assert.deepEqual(out.records[0].samples, [60, 0, 70]); // 0xff = no reading
   assert.equal(out.files[0].size, 7200);
 });
