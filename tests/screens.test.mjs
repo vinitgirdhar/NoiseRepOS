@@ -2,10 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { decodePayload, decodeRri } from '../noise.js';
-import { model, band } from '../store.js';
-import * as screens from '../screens.js';
-import { capsule, trendCard } from '../ui.js';
+import { decodePayload, decodeRri } from '../sample-app/noise.js';
+import { model, band } from '../sample-app/store.js';
+import * as screens from '../sample-app/screens.js';
+import { capsule, trendCard } from '../sample-app/ui.js';
 
 const fx = (n) => new Uint8Array(readFileSync(new URL(`./fixtures/${n}`, import.meta.url)));
 const records = {};
@@ -54,7 +54,7 @@ test('user and band text is escaped', () => {
 });
 
 test('calendar: Sunday-first month, ring per day, future disabled', async () => {
-  const { calendarHTML, CAL_METRICS } = await import('../calendar.js');
+  const { calendarHTML, CAL_METRICS } = await import('../sample-app/calendar.js');
   const html = calendarHTML(m, DAY, 'strain', DAY, false);
   assert.match(html, /October 2026/);
   assert.equal((html.match(/class="cd[^"]*" data-d=/g) || []).length, 31);

@@ -1,0 +1,186 @@
+# NoiseRepOS — Direct Developer Integration Guide for the Noise REP Band
+
+Everything any app team (**Bevel**, **Tempo**, recovery/sleep platforms, workout trackers, or custom iOS/Android/React Native/Web/Python apps) needs to **connect directly to the Noise REP Band over Bluetooth Low Energy** and read health, sleep, HRV/RRI, and high-frequency workout sensor streams — **without using NoiseFit or the Noise cloud**.
+
+The reference web PWA that originally prototyped this protocol now lives cleanly inside **[`sample-app/`](./sample-app/)**, while the root repository focuses 100% on **drop-in SDKs, protocol specs, schemas, and real hardware captures**.
+
+---
+
+## Hardware & Protocol at a Glance
+
+| Black Edition | Orange Edition |
+|---|---|
+| ![Noise REP Band Black](./developer/NoiseRep%20photos/noiserep-band-black.png) | ![Noise REP Band Orange](./developer/NoiseRep%20photos/noiserep-band-orange.png) |
+
+| Property | Verified Value | Status |
+|---|---|---|
+| **Device Name / Family** | `Noise_REP_<4-HEX-MAC>` (`Model R1`, firmware `1.4.4`, NoiseFit `LUNA_BAND`) | `[HW-VERIFIED]` + `[APK-CONFIRMED]` |
+| **GATT Service UUID** | `16186f00-0000-1000-8000-00807f9b34fb` *(vendor base `807f`, **not** SIG `805f`)* | `[HW-VERIFIED]` |
+| **GATT Characteristics** | `6f01` (replies + live/RRI pushes + app ACKs), `6f02` (commands + band ACKs), `6f03` (post-workout binary `0x88`/`0x89`), `6f04` (OTA), `6f05` (aux) | `[HW-VERIFIED]` (`6f01–6f03`) + `[LOG-OBSERVED]` |
+| **Pairing / Security** | Zero OS bonding / zero iOS PIN popup (cleartext GATT). App bind auth (`16..19`) is optional on fw `1.4.4` | `[HW-VERIFIED]` |
+| **Radio Concurrency** | **One active BLE central at a time.** Users must force-close NoiseFit before your app connects | `[HW-VERIFIED]` |
+| **Wire Codec** | Chunked LE framing (`<= 242 B` payload) + Protobuf 2 `SEWear` (`developer/proto/*.proto`) | `[HW-VERIFIED]` |
+| **Supported Data** | Steps/Distance/Calories (`0`), 30s HR + RHR (`2`), SpO2 (`4`), Skin Temp (`8`), Standing (`11`), Movement (`14`), GoMore Sleep & Stages (`15`), Naps (`16`), Health Score (`17`), Resp Rate (`19`), Auto Workouts (`20`), Body Battery (`21`), Stress (`22`), Band Battery (`23`), Sleep HRV (`27`), Passive Live (`164`/`165`), Multi-Workout Fast PPG (`355`→`363`+`6f03`), 1 Hz RRI (`4097`) | `[HW-VERIFIED]` + `[LOG-OBSERVED]` |
+
+---
+
+## Choose Your Developer Integration Option
+
+Pick the integration path that fits your stack:
+
+| Option | Target Apps / Teams | Location | Runtime Deps | What You Get |
+|---|---|---|---|---|
+| **1. Native iOS SDK (`Swift` / `CoreBluetooth`)** | Native iPhone apps (e.g., **Bevel**, **Tempo**, HealthKit apps) | **[`developer/sdk/ios-swift/`](./developer/sdk/ios-swift/)** | Zero (system `Foundation` + `CoreBluetooth`) | Swift Package with UUID state restoration, chunk queue, `syncHistory()`, `setLiveEnabled()`, `startWorkout()`/`pauseWorkout()`/`resumeWorkout()`/`stopWorkout()`, `363` live HR stream, and `6f03` decoders |
+| **2. TypeScript / React Native / Web SDK** | **React Native (`react-native-ble-plx`)**, Expo, Electron, Web BLE, Node | **[`developer/sdk/typescript/`](./developer/sdk/typescript/)** | Zero | Transport + Protobuf codec + `NoiseRepClient` + adapters (`WebBluetoothAdapter`, `ReactNativeBlePlxAdapter`) + TRIMP Strain / Malik RMSSD HRV / Sleep / Recovery analytics |
+| **3. Build Your Own Native Stack** | **Kotlin / Android**, **Flutter / Dart**, **C++**, **Rust**, **Go** | **[`developer/docs/`](./developer/docs/)** + **[`developer/proto/`](./developer/proto/)** | None | Step-by-step copyable pseudocode ([`ALGORITHMS.md`](./developer/docs/ALGORITHMS.md)), byte-level wire spec ([`PROTOCOL_SPEC.md`](./developer/docs/PROTOCOL_SPEC.md)), platform BLE gotchas ([`BLE_STRATEGY.md`](./developer/docs/BLE_STRATEGY.md)), safety rules, and 18 `.proto` files |
+| **4. Python CLI & Validation Client** | Prototyping, desktop tools, CI hardware verification | **[`developer/sdk/python/noiserep_client.py`](./developer/sdk/python/noiserep_client.py)** | `bleak` (for live BLE) | Single-file reference CLI supporting `sync`, `live`, and `workout --sport ...` plus offline decoders |
+| **5. Reference Sample Web App (PWA)** | Live UI/UX reference & interactive BLE debugging in browser | **[`sample-app/`](./sample-app/)** | None | Full offline-first health app with Web Bluetooth link, Readiness/Strain/Sleep UI, probe button, and raw frame capture export |
+
+---
+
+## Repository Structure
+
+```text
+NoiseRepOS/
+├── README.md                    ← You are here: Complete Developer Integration Guide
+├── developer/
+│   ├── docs/
+│   │   ├── BLE_STRATEGY.md      ← iOS CoreBluetooth, Android MTU, Windows WinRT, Multi-Workout PPG strategy
+│   │   ├── ALGORITHMS.md        ← Language-agnostic framing, 64-bit protobuf codec, sync FSM, RRI & analytics math
+│   │   ├── PROTOCOL_SPEC.md     ← Command IDs (0..4109), metric layouts, live 164/165, workouts 355/363/6f03, 4097 RRI
+│   │   ├── DATA_AND_SAFETY.md   ← Safe companion sync vs destructive 115/121/123, 255 HR bug fix, RTC/timezone
+│   │   └── INTEGRATION_GUIDE.md ← Stack-specific setup & troubleshooting
+│   ├── sdk/
+│   │   ├── ios-swift/           ← Swift Package (`NoiseRepBLE`)
+│   │   ├── typescript/          ← ESM/TS SDK + React Native & Web adapters + analytics
+│   │   └── python/              ← `noiserep_client.py`
+│   ├── proto/                   ← 18 .proto files recovered from NoiseFit APK (`Wear.proto`, `Fitness.proto`, `Sporting.proto`, ...)
+│   ├── official app logs/       ← Sanitized NoiseFit iOS BLE captures (incl. Walking workout + firmware logs)
+│   ├── NoiseRep photos/         ← Official black & orange band photos
+│   └── tests/                   ← Cross-language SDK tests & workout/history `.bin` fixtures
+├── sample-app/                  ← Complete standalone Web Bluetooth reference sample PWA (moved out of root)
+└── tests/
+    ├── *.test.mjs               ← Sample app unit & integration suite (`npm test`)
+    └── fixtures/
+        ├── *.bin                ← Real captured index/HR/daily/body-battery/RRI binary payloads
+        └── workout/             ← Sanitized Outdoor Walk + Indoor Run workout fixtures (`WORKOUT.md`, raw BLE, `.bin`, JSON)
+```
+
+---
+
+## How an App (e.g., Bevel or Tempo) Connects Directly to Noise REP
+
+### 1. Discover & Connect Without Relying on MAC Addresses
+- **iOS (`CoreBluetooth`) hides MAC addresses.** Scan with `scanForPeripherals(withServices: nil)` (the band does not include `16186f00` in every advertising packet) and match peripheral names starting with **`Noise_REP_`**.
+- Persist the peripheral UUID locally and call `retrievePeripherals(withIdentifiers: [uuid])` on reconnect (and pass `CBCentralManagerOptionRestoreIdentifierKey` + `UIBackgroundModes = ["bluetooth-central"]` for background wakes on iPhone).
+- **Android:** Request ATT MTU **`247`** right after connecting (`gatt.requestMtu(247)`), otherwise writes stay capped at 20 bytes and fail.
+- **Ignore standard Heart Rate Service (`0x180D`).** Discover service **`16186f00-0000-1000-8000-00807f9b34fb`** and **sequentially** enable Notify (`0x2902` CCCD) on:
+  1. `16186f01-0000-1000-8000-00807f9b34fb` (replies, `165`/`363` live pushes, `4097` files)
+  2. `16186f02-0000-1000-8000-00807f9b34fb` (command writes + transfer ACKs)
+  3. `16186f03-0000-1000-8000-00807f9b34fb` (post-workout `0x88`/`0x89` detail blocks)
+
+> **CRITICAL:** Force-close **NoiseFit** before connecting — the Noise REP Band refuses connections when NoiseFit holds a background handle (1-central firmware limit).
+
+### 2. Chunked Transport & 64-Bit Protobuf Framing
+Unchunked writes are ignored. Every GATT operation (`Write` or `ACK`) must go through a **single serialized FIFO write queue**:
+1. Send Start Frame `[0x00, 0x00, 0x00, 0x00, nLo, nHi]` to `6f02` (`n = ceil(len / chunkSize)`, max `242 B` payload at MTU `247`).
+2. Wait for band `ACK_START` (`00 00 01 01`) notification on `6f02`.
+3. Send chunks `[seqLo, seqHi, ...slice]` (`1`-based).
+4. For **incoming** transfers on `6f01`/`6f02`/`6f03`: reply `00 00 01 01` on `00 00 00 00 ...`, collect chunks by `seq` (can arrive out of order!), sort `1..n`, reply `00 00 01 00` back to the **same characteristic UUID**, and decode as `SEWear` Protobuf 2 (**always use 64-bit integers** — Unix timestamps exceed signed 32-bit JS shifts!).
+
+See [`developer/docs/ALGORITHMS.md`](./developer/docs/ALGORITHMS.md) for copy-ready framing and wire-walking code.
+
+### 3. Reading Health, Sleep, Recovery & HRV Data (Bevel-Style Integration)
+
+To populate daily Readiness, Recovery, Sleep Stages, Strain, resting HR, and vitals:
+
+1. **Before Syncing History:** If passive live mode (`164`) was active, send `164 STOP` (`08 a4 01 62 02 18 01`), wait `1500 ms`, and drain buffered `165` packets (`6f01` is shared!).
+2. **Pull Index (`112`):** `08 70 4a 03 e8 01 03` → returns `(date, metricId)` entries buffered on the band.
+3. **Pull Metrics (`113`):** Always include `15` (GoMore Sleep & Stages), `16` (Naps), and `20` (Auto Workouts) even if `112` omits them:
+   - **`2` Heart Rate (30s):** 2,880 `uint8` samples + resting HR (`f6`). **Bug fix vs NoiseFit:** map `0xFF` (`255`) → `0` *before* taking daily `max`/`min`/`avg`!
+   - **`15` GoMore Sleep:** `entry/exit` epochs, score (`f9`), efficiency (`f8`), `deep/light/rem/awake/latency` in **seconds** (divide by `60`), plus sleep stage timeline (`f14 -> f1`).
+   - **`27` Sleep HRV** (`30s`), **`4` SpO2**, **`8` Skin Temp** (`u16 BE * 0.01 °C`), **`19` Resp Rate**, **`21` Body Battery**, **`22` Stress**, **`0` Daily Activity** (`24 × u16 BE` steps/dist/kcal/active kcal), **`14` Movement Level** (`active_min = 5 * count(val in 1..3)`).
+4. **Pull 1 Hz RRI Files (`123` + `117` → `4097`):** Band streams `*_RRI_Data.bin.txt` in ~7.2 KB chunks (`~172.8 KB` for 24h `uint16 LE` 1-second slots). Filename `YYYY-M-D-HHMM_...` stamps the **END** of the window (`start = end - slots * 1000 ms`).
+
+#### Quickstart (iOS Swift for Recovery & Sleep Apps)
+```swift
+import NoiseRepBLE
+
+let manager = NoiseRepManager(restoreIdentifier: "com.yourapp.noiserep")
+manager.connect()
+
+// Safe read-only full sync (pulls sleep, 30s HR, SpO2, HRV/RRI, daily activity without deleting band data)
+let sync = try await manager.syncHistory()
+```
+
+### 4. Live Tracking & Multi-Workout Sensor Mode (Tempo-Style Integration)
+
+Noise REP supports two live sensor modes:
+
+- **Passive Live Telemetry (`164 START` → `165 SEBasicData`):**
+  Write `08 a4 01 62 02 18 00` to stream steps, calories, HR, SpO2, stress, and battery whenever values change, and keep the link alive every `10 s` with `420` (`08 a4 03`) or `164 START`.
+- **Active Multi-Workout High-Rate Mode (`355` → `363` + `6f03`):**
+  Sending **`355` (`SET_RING_SPORT_STATUS`)** with a sport type from `SEInfoWearSportType` (`developer/proto/Sporting.proto`) switches firmware PPG from **`cfg0` → `cfg3`** for continuous fast optical HR sampling and pushes **`363` (`RING_WEAR_SPORT_DATA`)** every **2 seconds** on `6f01` (`heart_rate`, `calories`, `steps`, `distance_m`, `sport_timestamp`, `hr_zone_1..5`).
+  - Supported workout lifecycle actions (`sport_status`): `1 = START`, `2 = PAUSE` (freezes duration & pauses `363`), `3 = RESUME`, `4 = END` (switches **`cfg3 → cfg0`**).
+  - Read-only status query without changing state: **`356` (`GET_RING_SPORT_STATUS`)** (`08 e4 02`).
+  - Post-workout summary & 1 Hz trace (`6f03`): **`117`** returns packed 7-byte IDs (`0x88` points, `0x89` summary report with CRC32); **`119`** streams them on `16186f03`.
+
+#### Quickstart (iOS Swift — Multi-Workout Live Tracking)
+```swift
+manager.onWorkoutSample = { sample in
+    print("Live HR: \(sample.heartRate) bpm | Steps: \(sample.steps ?? 0) | Kcal: \(sample.calories)")
+}
+
+// Start any workout mode from NoiseRepSportType (outsideWalk=2 [wire-verified], outsideRun=1, indoorRun=3, strengthTraining=25, hiit=64, yoga=35, ...)
+_ = try await manager.startWorkout(sportType: .strengthTraining)
+_ = try await manager.pauseWorkout(sportType: .strengthTraining)
+_ = try await manager.resumeWorkout(sportType: .strengthTraining)
+let finished = try await manager.stopWorkout(sportType: .strengthTraining, fetchDetails: true) // confirm: false by default
+```
+
+#### Quickstart (TypeScript / React Native / Web)
+```ts
+import { NoiseRepClient, SPORT_TYPES, ReactNativeBlePlxAdapter } from './developer/sdk/typescript/src/index.ts';
+
+const client = new NoiseRepClient(adapter, {
+  onLive: (live) => console.log('Passive HR:', live.heartRate),
+  onWorkout: (wo) => console.log('Workout HR:', wo.heart_rate, 'Steps:', wo.steps),
+});
+
+await client.connect();
+await client.startWorkout(SPORT_TYPES.OUTSIDE_RUN);
+// ...
+const { status, details } = await client.stopWorkout(SPORT_TYPES.OUTSIDE_RUN, undefined, { fetchDetails: true });
+```
+
+---
+
+## Critical Safety Rules Before Shipping (`DATA_AND_SAFETY.md`)
+
+1. **Coexistence vs Replacement (`115` & `121`):**
+   - **Companion / Multi-App Reader (Recommended, e.g. Tempo/Bevel alongside NoiseFit):** **NEVER send `115` (`CONFIRM_FITNESS_TYPE_ID`) or `121` (`CONFIRM_FITNESS_SPORT_ID_LIST`)** and avoid `123` on unfamiliar firmware. Sending `115` deletes daily/sleep records from band flash; sending `121` clears queued workout records.
+   - **Full Companion Replacement:** Persist and verify decoded records locally first, then optionally confirm.
+2. **Never auto-send state-mutating commands** (`23`/`28` unbind, `24` restart, `26` shutdown, `144` OTA, `6f04` writes, `355` unless user-initiated). Read [`developer/docs/DATA_AND_SAFETY.md`](./developer/docs/DATA_AND_SAFETY.md) before writing production BLE code.
+3. **Band RTC Reset Check:** Unpaired/reset bands default their clock to `2002-03-01` until a companion app sends `48` (`SET_SYSTEM_TIME`) or NoiseFit connects.
+
+---
+
+## Verify Offline Against Real Hardware Captures
+
+You do not need a physical band to validate your parser or BLE state machine — real hardware fixtures for daily metrics, HR, body battery, 25-chunk RRI (`174 KB`), and a complete Outdoor Walk workout with pauses/resumes + `6f03` summary are checked in under [`tests/fixtures/`](./tests/fixtures/) and [`developer/tests/fixtures/`](./developer/tests/fixtures/):
+
+```bash
+# TypeScript / SDK + Multi-Workout byte-parity & state-machine tests (Node 22+)
+node --test developer/tests/run_tests.mjs
+
+# Python reference codec & fixture parity tests (Python 3.10+)
+python developer/tests/verify_python.py
+
+# TypeScript offline analytics example (Strain, HRV RMSSD, Resting HR, Recovery)
+node developer/sdk/typescript/examples/quickstart.mjs
+
+# Reference Web Sample App tests (`sample-app/` modules)
+npm test
+```
+
+See **[`developer/docs/`](./developer/docs/)**, **[`tests/fixtures/workout/WORKOUT.md`](./tests/fixtures/workout/WORKOUT.md)**, and **[`developer/official app logs/`](./developer/official%20app%20logs/)** for full packet-level details.

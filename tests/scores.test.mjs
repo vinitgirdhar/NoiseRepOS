@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { decodePayload } from '../noise.js';
-import { hrMax, strain, sleepNeedMin, sleepDebtMin, recovery, dayScores } from '../scores.js';
+import { decodePayload } from '../sample-app/noise.js';
+import { hrMax, strain, sleepNeedMin, sleepDebtMin, recovery, dayScores } from '../sample-app/scores.js';
 
 const hr = decodePayload(new Uint8Array(readFileSync(new URL('./fixtures/002_series-113-2.bin', import.meta.url))));
 const bpm = hr.samples.filter((v) => v > 0);

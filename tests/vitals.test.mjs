@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { decodePayload, decodeRri } from '../noise.js';
-import { stageNight, summarizeNight, nightlyRhr, nightlyHrv, hrvWindows, AWAKE, LIGHT } from '../vitals.js';
+import { decodePayload, decodeRri } from '../sample-app/noise.js';
+import { stageNight, summarizeNight, nightlyRhr, nightlyHrv, hrvWindows, AWAKE, LIGHT } from '../sample-app/vitals.js';
 
 const fx = (n) => new Uint8Array(readFileSync(new URL(`./fixtures/${n}`, import.meta.url)));
 const day = new Date(2026, 9, 28).getTime();

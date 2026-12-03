@@ -1,8 +1,11 @@
-# Noise REP band: what we know (verified on the real band)
+# Noise REP band: initial hardware notes (superseded by `developer/docs/`)
+
+> **Note:** These are the original hardware notes written for the reference [`sample-app/`](./).  
+> For the complete, up-to-date protocol specification — including **multi-workout mode (`355` / `363` / `6f03`)**, recovered `.proto` schemas, and iOS/TypeScript/Python SDKs — see **[`../developer/docs/`](../developer/docs/)** and **[`../tests/fixtures/workout/`](../tests/fixtures/workout/)**.
 
 Sources: your band (firmware 1.4.4, model R1), captures from 2026-12-01, and the
 vendor protobuf schema recovered from the NoiseFit APK
-(`D:\Cooking stuff\REA ground\noise-rep\proto\Wear.proto` and friends).
+([`developer/proto/Wear.proto`](../developer/proto/Wear.proto) and friends).
 Replies below were decoded with that schema, so field names are the vendor's.
 
 ## Link
