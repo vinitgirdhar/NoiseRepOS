@@ -1,0 +1,501 @@
+import { cmd, companionCmd, todayMidnightInput } from './commands.ts';
+import {
+  FALLBACK_METRIC_IDS,
+  FILE_IDLE_TIMEOUT_MS,
+  FILE_TOTAL_CAP_MS,
+  LIVE_DRAIN_PAUSE_MS,
+  MAX_SILENT_POLLS,
+  METRICS,
+  POLL_INTERVAL_MS,
+  READ_ONLY_PROBES,
+  RECONNECT_BASE_MS,
+  RECONNECT_MAX_MS,
+  RECORD_EXTRA_METRICS,
+  REPLY_TIMEOUT_MS,
+} from './constants.ts';
+import {
+  assembleFiles,
+  decodePayload,
+  decodeRri,
+  parseBasicData,
+  parseWearStatus,
+  type DecodedPayload,
+  type DeviceInfo,
+  type FitnessRecord,
+  type IndexEntry,
+  type LiveSample,
+  type RriDecoded,
+} from './decoder.ts';
+import { field, hex, tree, type ProtoTreeNode } from './protobuf.ts';
+import { NoiseRepTransport, type BleTransportAdapter } from './transport.ts';
+
+export type SyncStage = 'device' | 'index' | 'records' | 'controls' | 'files' | 'done';
+
+export interface SyncProgress {
+  stage: SyncStage;
+  done: number;
+  total: number;
+  startedAt: number;
+  filesCapMs: number;
+  metric?: string;
+  day?: string;
+  records?: number;
+  chunks?: number;
+  bytes?: number;
+  file?: string;
+  beats?: number;
+}
+
+export interface SyncedFileSummary {
+  name: string;
+  size: number;
+  chunks: number;
+  complete: boolean;
+  rri: RriDecoded | null;
+  hex?: string;
+}
+
+export interface SyncResult {
+  device: DeviceInfo | null;
+  index: IndexEntry[];
+  records: FitnessRecord[];
+  files: SyncedFileSummary[];
+  other: Array<{ label: string; type: number; status: number | null; hex: string }>;
+  unknown: Array<{ label: string; error: string; hex: string }>;
+}
+
+export interface CapturedFrame {
+  t: number;
+  dir: 'tx' | 'rx';
+  type: number | null;
+  hex: string;
+}
+
+export interface ProbeResult {
+  id: number;
+  name: string;
+  replies: Array<{
+    type?: number | null;
+    tree?: ProtoTreeNode[] | null;
+    hex?: string;
+    error?: string;
+  }>;
+}
+
+export interface NoiseRepClientOptions {
+  log?: (msg: string) => void;
+  onStatus?: (status: string) => void;
+  onLive?: (sample: LiveSample) => void;
+  onWearStatus?: (worn: boolean) => void;
+  onMessage?: (msg: { t: number; type: number | null; tree: ProtoTreeNode[] | null; hex: string }) => void;
+  maxCaptureFrames?: number;
+  pollIntervalMs?: number;
+}
+
+export interface SyncOptions {
+  onProgress?: (label: string, info: SyncProgress) => void;
+  fileWaitMs?: number;
+  filesCapMs?: number;
+  /**
+   * Optional persistence hook. ONLY if provided and returning `true` will the client
+   * send destructive `115 CONFIRM_FITNESS_TYPE_ID` after each record!
+   * Omit or return `false` for 100% non-destructive read-only sync.
+   */
+  persistRecordAndAllowConfirm?: (record: FitnessRecord) => Promise<boolean> | boolean;
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const safeType = (b: Uint8Array): number | null => {
+  try {
+    const t = field(b, 1);
+    return typeof t === 'number' ? t : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * High-level BLE client managing persistent connection, exponential auto-reconnect,
+ * 10s keep-alive / live mode polling, exclusive locking before history sync,
+ * and full non-destructive (or opt-in confirmed) history + RRI file synchronization.
+ */
+export class NoiseRepClient {
+  private readonly adapter: BleTransportAdapter;
+  readonly transport: NoiseRepTransport;
+  private readonly log: (msg: string) => void;
+  private readonly onStatus: (s: string) => void;
+  private readonly onLive: (sample: LiveSample) => void;
+  private readonly onWearStatus: (worn: boolean) => void;
+  private readonly onMessage: (m: { t: number; type: number | null; tree: ProtoTreeNode[] | null; hex: string }) => void;
+  private readonly maxCaptureFrames: number;
+  private readonly pollIntervalMs: number;
+
+  private wantConnected = false;
+  private connectedState = false;
+  private busy = false;
+  private liveEnabled = false;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private reconnectAttempt = 0;
+  private silentPolls = 0;
+  private sawTrafficSincePoll = false;
+
+  readonly capture: CapturedFrame[] = [];
+
+  constructor(adapter: BleTransportAdapter, options: NoiseRepClientOptions = {}) {
+    this.adapter = adapter;
+    this.log = options.log ?? (() => {});
+    this.onStatus = options.onStatus ?? (() => {});
+    this.onLive = options.onLive ?? (() => {});
+    this.onWearStatus = options.onWearStatus ?? (() => {});
+    this.onMessage = options.onMessage ?? (() => {});
+    this.maxCaptureFrames = options.maxCaptureFrames ?? 20_000;
+    this.pollIntervalMs = options.pollIntervalMs ?? POLL_INTERVAL_MS;
+
+    this.transport = new NoiseRepTransport(adapter, this.log);
+    this.transport.onFrame = (dir, bytes) => {
+      if (this.capture.length >= this.maxCaptureFrames) this.capture.shift();
+      this.capture.push({ t: Date.now(), dir, type: safeType(bytes), hex: hex(bytes) });
+    };
+  }
+
+  get connected(): boolean {
+    return this.connectedState && this.adapter.isConnected();
+  }
+
+  get live(): boolean {
+    return this.liveEnabled;
+  }
+
+  async connect(): Promise<void> {
+    this.wantConnected = true;
+    if (!this.connected) {
+      await this.openConnection();
+    }
+  }
+
+  async disconnect(): Promise<void> {
+    this.wantConnected = false;
+    this.stopPollTimer();
+    try {
+      if (this.liveEnabled && this.connected) {
+        await this.transport.send(cmd.liveStop());
+      }
+    } catch {
+      // Link may already be dropped
+    }
+    this.connectedState = false;
+    await this.adapter.disconnect();
+    this.onStatus('disconnected');
+  }
+
+  private async openConnection(): Promise<void> {
+    this.transport.resetStreams();
+    await this.adapter.connect(
+      (uuid, bytes) => this.transport.onNotify(uuid, bytes),
+      () => this.handleDisconnect(),
+    );
+    this.transport.idleListener = (msg) => this.handleIdleMessage(msg);
+    this.connectedState = true;
+    this.reconnectAttempt = 0;
+    this.silentPolls = 0;
+    this.sawTrafficSincePoll = false;
+    this.onStatus('connected');
+    this.startPollTimer();
+    if (this.liveEnabled) {
+      await this.transport.send(cmd.liveStart());
+    }
+  }
+
+  private handleDisconnect(): void {
+    this.connectedState = false;
+    this.stopPollTimer();
+    this.onStatus(this.wantConnected ? 'disconnected, reconnecting…' : 'disconnected');
+    if (!this.wantConnected) return;
+
+    const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** this.reconnectAttempt++);
+    setTimeout(async () => {
+      if (!this.wantConnected || this.connectedState) return;
+      try {
+        this.onStatus('reconnecting…');
+        await this.openConnection();
+      } catch (err) {
+        this.log(`reconnect error: ${err instanceof Error ? err.message : String(err)}`);
+        this.handleDisconnect();
+      }
+    }, delay);
+  }
+
+  private handleIdleMessage(msg: Uint8Array): void {
+    this.sawTrafficSincePoll = true;
+    this.silentPolls = 0;
+
+    const wear = parseWearStatus(msg);
+    if (wear !== null) {
+      this.onWearStatus(wear);
+      return;
+    }
+
+    const sample = parseBasicData(msg);
+    if (sample) {
+      this.onLive(sample);
+      return;
+    }
+
+    this.onMessage({
+      t: Date.now(),
+      type: safeType(msg),
+      tree: tree(msg),
+      hex: hex(msg),
+    });
+  }
+
+  private startPollTimer(): void {
+    this.stopPollTimer();
+    this.pollTimer = setInterval(() => {
+      if (this.busy || !this.connected) return;
+      if (!this.sawTrafficSincePoll) {
+        this.silentPolls += 1;
+        if (this.silentPolls >= MAX_SILENT_POLLS) {
+          this.log('band stopped responding to keep-alive polls; forcing reconnect');
+          this.adapter.disconnect().catch(() => {});
+          this.handleDisconnect();
+          return;
+        }
+      }
+      this.sawTrafficSincePoll = false;
+      this.transport
+        .send(this.liveEnabled ? cmd.liveStart() : cmd.wearQuery())
+        .catch((err) => this.log(`poll error: ${err instanceof Error ? err.message : String(err)}`));
+    }, this.pollIntervalMs);
+  }
+
+  private stopPollTimer(): void {
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+  }
+
+  /** Run an exclusive foreground operation with polling paused & live stream drained. */
+  async exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    if (!this.connected) throw new Error('not connected');
+    if (this.busy) throw new Error('busy');
+    this.busy = true;
+    this.transport.idleListener = null;
+
+    try {
+      if (this.liveEnabled) await this.transport.send(cmd.liveStop());
+      await sleep(LIVE_DRAIN_PAUSE_MS);
+      this.transport.drainQueued();
+      return await fn();
+    } finally {
+      this.sawTrafficSincePoll = true;
+      this.silentPolls = 0;
+      if (this.connected) {
+        this.transport.idleListener = (msg) => this.handleIdleMessage(msg);
+        for (const leftover of this.transport.drainQueued()) {
+          this.handleIdleMessage(leftover);
+        }
+        if (this.liveEnabled) {
+          this.transport
+            .send(cmd.liveStart())
+            .catch((err) => this.log(`resume live error: ${err instanceof Error ? err.message : String(err)}`));
+        }
+      }
+      this.busy = false;
+    }
+  }
+
+  async setLive(enabled: boolean): Promise<void> {
+    this.liveEnabled = enabled;
+    if (this.connected && !this.busy) {
+      await this.transport.send(enabled ? cmd.liveStart() : cmd.liveStop());
+    }
+  }
+
+  /** Execute read-only diagnostics from `READ_ONLY_PROBES`. */
+  probeReadOnly(onProgress: (label: string) => void = () => {}): Promise<ProbeResult[]> {
+    return this.exclusive(async () => {
+      const results: ProbeResult[] = [];
+      for (const [id, name] of READ_ONLY_PROBES) {
+        onProgress(`probe ${id} ${name}`);
+        const replies: ProbeResult['replies'] = [];
+        try {
+          await this.transport.send(cmd.readProbe(id));
+          const deadline = Date.now() + 2_000;
+          while (Date.now() < deadline) {
+            const raw = await this.transport.recv(deadline - Date.now()).catch(() => null);
+            if (raw) replies.push({ type: safeType(raw), tree: tree(raw), hex: hex(raw) });
+          }
+        } catch (err) {
+          replies.push({ error: err instanceof Error ? err.message : String(err) });
+        }
+        results.push({ id, name, replies });
+      }
+      return results;
+    });
+  }
+
+  /** Synchronize historical metrics + pushed RRI files. Defaults to strictly read-only. */
+  sync(options: SyncOptions = {}): Promise<SyncResult> {
+    const onProgress = options.onProgress ?? (() => {});
+    const fileWaitMs = options.fileWaitMs ?? FILE_IDLE_TIMEOUT_MS;
+    const filesCapMs = options.filesCapMs ?? FILE_TOTAL_CAP_MS;
+
+    return this.exclusive(async () => {
+      const startedAt = Date.now();
+      let stepDone = 0;
+      let stepTotal = 0;
+
+      const report = (label: string, extra: Partial<SyncProgress> = {}): void => {
+        onProgress(label, {
+          stage: extra.stage ?? 'device',
+          done: stepDone,
+          total: stepTotal,
+          startedAt,
+          filesCapMs,
+          ...extra,
+        });
+      };
+
+      const out: SyncResult = { device: null, index: [], records: [], files: [], other: [], unknown: [] };
+      const chunks: Array<{ name: string; flag: number; bytes: Uint8Array }> = [];
+
+      const ingestDecoded = (decoded: DecodedPayload, raw: Uint8Array, label: string): void => {
+        if (decoded.kind === 'device') {
+          out.device = decoded;
+        } else if (decoded.kind === 'index') {
+          out.index = decoded.records;
+        } else if (decoded.kind === 'fitness') {
+          out.records.push(decoded);
+        } else if (decoded.kind === 'file') {
+          chunks.push({ name: decoded.name, flag: decoded.flag, bytes: decoded.bytes });
+          const bytes = chunks.reduce((n, c) => n + c.bytes.length, 0);
+          report(`files: ${chunks.length} chunks (${Math.round(bytes / 1024)} KB)`, {
+            stage: 'files',
+            chunks: chunks.length,
+            bytes,
+            file: decoded.name,
+          });
+        } else {
+          out.other.push({
+            label,
+            type: decoded.type,
+            status: decoded.kind === 'status' ? decoded.status : null,
+            hex: hex(raw),
+          });
+        }
+      };
+
+      const ask = async (payload: Uint8Array, label: string): Promise<DecodedPayload | null> => {
+        const expectedType = field(payload, 1);
+        try {
+          await this.transport.send(payload);
+          const deadline = Date.now() + REPLY_TIMEOUT_MS;
+          while (Date.now() < deadline) {
+            const reply = await this.transport.recv(deadline - Date.now());
+            let decoded: DecodedPayload;
+            try {
+              decoded = decodePayload(reply);
+            } catch (err) {
+              out.unknown.push({ label, error: String(err), hex: hex(reply) });
+              continue;
+            }
+            ingestDecoded(decoded, reply, label);
+            if (field(reply, 1) === expectedType) return decoded;
+          }
+        } catch (err) {
+          this.log(`${label}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        return null;
+      };
+
+      report('device info', { stage: 'device' });
+      await ask(cmd.deviceInfo(), 'device');
+
+      report('data index', { stage: 'index' });
+      await ask(cmd.dataIndex(), 'index');
+
+      const fallbackDate = {
+        ...todayMidnightInput(),
+        iso: `${todayMidnightInput().y}-${String(todayMidnightInput().mo).padStart(2, '0')}-${String(todayMidnightInput().d).padStart(2, '0')}T00:00:00`,
+      };
+      const listed = out.index.length
+        ? out.index
+        : FALLBACK_METRIC_IDS.map((metric) => ({ metric, date: fallbackDate }));
+
+      const uniqueDays = [...new Map(listed.map((r) => [r.date.iso, r.date])).values()];
+      const extraRecords: IndexEntry[] = uniqueDays.flatMap((date) =>
+        RECORD_EXTRA_METRICS.filter((m) => !listed.some((r) => r.metric === m && r.date.iso === date.iso)).map(
+          (metric) => ({ metric, date }),
+        ),
+      );
+      const todo = [...listed, ...extraRecords];
+
+      for (const [idx, item] of todo.entries()) {
+        stepDone = idx;
+        stepTotal = todo.length;
+        report(`${METRICS[item.metric] ?? item.metric} ${item.date.iso.slice(0, 10)} (${idx + 1}/${todo.length})`, {
+          stage: 'records',
+          metric: METRICS[item.metric] ?? `Channel ${item.metric}`,
+          day: item.date.iso.slice(0, 10),
+          records: out.records.length,
+        });
+
+        const reply = await ask(cmd.series(113, item.date, item.metric), `series-${item.metric}`);
+        if (reply?.kind === 'fitness' && options.persistRecordAndAllowConfirm) {
+          const allowConfirm = await options.persistRecordAndAllowConfirm(reply);
+          if (allowConfirm) {
+            await ask(companionCmd.confirmFitnessRecord(item.date, item.metric), `confirm-${item.metric}`);
+          }
+        }
+      }
+
+      stepDone = todo.length;
+      stepTotal = todo.length;
+      report('workout list / files', { stage: 'controls' });
+      await ask(cmd.ctl123(), 'ctl123');
+      await ask(cmd.ctl117(), 'ctl117');
+
+      const filesDeadline = Date.now() + filesCapMs;
+      while (Date.now() < filesDeadline) {
+        try {
+          const raw = await this.transport.recv(Math.min(fileWaitMs, filesDeadline - Date.now()));
+          try {
+            ingestDecoded(decodePayload(raw), raw, 'push');
+          } catch (err) {
+            out.unknown.push({ label: 'push', error: String(err), hex: hex(raw) });
+          }
+        } catch {
+          break;
+        }
+      }
+
+      if (!out.device) {
+        await ask(cmd.deviceInfo(), 'device-retry');
+      }
+
+      out.files = assembleFiles(chunks).map((f) => {
+        const rri = /rri/i.test(f.name) ? decodeRri(f.name, f.bytes) : null;
+        return {
+          name: f.name,
+          size: f.bytes.length,
+          chunks: f.chunks,
+          complete: f.complete,
+          rri,
+          hex: rri ? undefined : hex(f.bytes),
+        };
+      });
+
+      report('done', {
+        stage: 'done',
+        records: out.records.length,
+        chunks: chunks.length,
+        bytes: chunks.reduce((n, c) => n + c.bytes.length, 0),
+        beats: out.files.reduce((n, f) => n + (f.rri?.beats.length ?? 0), 0),
+      });
+
+      return out;
+    });
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "@noiserep/ble-sdk",
+  "version": "1.0.0",
+  "description": "Zero-dependency TypeScript/ESM BLE SDK and health analytics engine for the Noise REP Band (Model R1).",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "example": "node examples/quickstart.mjs",
+    "test": "node --test ../../tests/run_tests.mjs"
+  }
+}

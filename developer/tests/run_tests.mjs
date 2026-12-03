@@ -1,0 +1,321 @@
+// End-to-end verification suite for the Noise REP Developer Kit SDK.
+// Runs directly on Node 22+ against real hardware capture fixtures in ./fixtures/.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  cmd,
+  companionCmd,
+  decodePayload,
+  decodeRri,
+  assembleFiles,
+  parseNameTime,
+  parseAdvertisingServiceData,
+  summarizeHeartRate,
+  encode,
+  field,
+  hex,
+  hrMax,
+  strain,
+  sleepNeedMin,
+  sleepDebtMin,
+  recovery,
+  stageNight,
+  summarizeNight,
+  nightlyRhr,
+  nightlyHrv,
+  hrvWindows,
+  NoiseRepTransport,
+  NoiseRepClient,
+  WRITE_CHAR_UUID,
+  READ_CHAR_UUID,
+  ACT_CHAR_UUID,
+  READ_ONLY_PROBES,
+} from '../sdk/typescript/src/index.ts';
+
+const fx = (name) => new Uint8Array(readFileSync(new URL(`./fixtures/${name}`, import.meta.url)));
+const sum = (a) => a.reduce((x, y) => x + y, 0);
+
+const wrapFitnessReply = (metric, slot, bodyFields) => {
+  const date = encode([[1, 2026], [2, 10], [3, 28]]);
+  const body = encode([[1, encode([[1, date], [2, metric]])], ...bodyFields]);
+  return encode([[1, 113], [9, encode([[slot, body]])]]);
+};
+
+test('command builders match hardware capture byte-for-byte', () => {
+  assert.equal(hex(cmd.deviceInfo()), '08 20');
+  assert.equal(hex(cmd.dataIndex()), '08 70 4a 03 e8 01 03');
+  assert.equal(
+    hex(cmd.series(113, { y: 2026, mo: 10, d: 27, h: 0, mi: 0, s: 0 }, 2)).replaceAll(' ', ''),
+    '08714a130a110a0d08ea0f100a181b2000280030001002',
+  );
+  assert.equal(hex(cmd.ctl117()), '08 75');
+  assert.equal(hex(cmd.ctl123()), '08 7b 4a 03 e0 01 01');
+  assert.equal(hex(cmd.liveStart()), '08 a4 01 62 02 18 00');
+  assert.equal(hex(cmd.liveStop()), '08 a4 01 62 02 18 01');
+  assert.equal(hex(cmd.wearQuery()), '08 a4 03');
+  // SET_SYSTEM_TIME (48): id=48, f5={f1={f1=epoch, f2=zigzag(+19800), f3=0}}
+  assert.equal(field(companionCmd.setSystemTime(1_793_000_000, 19800, false), 1), 48);
+});
+
+test('advertising 0xFE78 service data parser decodes version and DFU state', () => {
+  const normal = parseAdvertisingServiceData(Uint8Array.from([0, 0, 0, 0, 0, 0, 0x10, 0x27, 1, 4, 4]));
+  assert.deepEqual(normal, { deviceType: 10000, isDfu: false, firmwareVersion: '1.4.4' });
+
+  // 50000 = 0xC350 -> LE [0x50, 0xC3], length 8 -> DFU
+  const dfu = parseAdvertisingServiceData(Uint8Array.from([0, 0, 0, 0, 0, 0, 0x50, 0xc3]));
+  assert.deepEqual(dfu, { deviceType: 50000, isDfu: true, firmwareVersion: null });
+});
+
+test('decodes real data index, daily activity, HR & body battery captures', () => {
+  const idx = decodePayload(fx('001_index.bin'));
+  assert.equal(idx.kind, 'index');
+  assert.equal(idx.records.length, 16);
+  assert.equal(idx.records[0].metric, 2);
+  assert.equal(idx.records[0].date.iso, '2026-10-28T00:00:00');
+
+  const daily = decodePayload(fx('016_series-113-0.bin'));
+  assert.equal(daily.totals.steps, 5036);
+  assert.deepEqual(daily.channels.steps, [43, 27, 70, 6, 0, 0, 0, 0, 0, 0, 51, 308, 76, 108, 130, 52, 1218, 2319, 316, 53, 207, 52, 0, 0]);
+
+  const hr = decodePayload(fx('002_series-113-2.bin'));
+  assert.equal(hr.samples.length, 2880);
+  assert.equal(sum(hr.samples), 184209);
+  assert.equal(hr.interval_s, 30);
+
+  // Confirm summarizeHeartRate excludes 0 and 255 sentinels
+  const summaryWithSentinel = summarizeHeartRate([...hr.samples, 255, 0]);
+  assert.equal(summaryWithSentinel.max, 152);
+  assert.equal(summaryWithSentinel.min, 49);
+  assert.equal(summaryWithSentinel.count, 2517);
+
+  const bb = decodePayload(fx('018_series-113-21.bin'));
+  assert.equal(bb.samples.length, 96);
+  assert.equal(sum(bb.samples), 7509);
+});
+
+test('decodes sleep, naps, auto-workouts and health score', () => {
+  const t0 = 1_793_000_000;
+  const sleep = decodePayload(
+    wrapFitnessReply(15, 20, [
+      [2, 1],
+      [3, t0],
+      [4, t0 + 25200],
+      [5, 25200],
+      [9, 81],
+      [12, 4800],
+      [14, encode([[1, encode([[1, t0], [3, 2]])]])],
+    ]),
+  );
+  assert.equal(sleep.sleep.total_min, 420);
+  assert.equal(sleep.sleep.deep_min, 80);
+  assert.equal(sleep.sleep.score, 81);
+  assert.deepEqual(sleep.sleep.stages, [{ start: new Date(t0 * 1000).toISOString(), stage: 'deep' }]);
+  assert.equal(decodePayload(wrapFitnessReply(15, 20, [[2, 0]])).sleep, null);
+
+  const naps = decodePayload(wrapFitnessReply(16, 21, [[2, encode([[1, encode([[1, 1], [2, t0], [3, t0 + 1800], [4, 1800]])]])]]));
+  assert.equal(naps.naps[0].total_min, 30);
+
+  const wo = decodePayload(wrapFitnessReply(20, 22, [[2, encode([[1, encode([[1, 2], [2, 1], [3, t0], [4, 1500], [5, 3000], [6, 210]])]])]]));
+  assert.deepEqual({ ...wo.workouts[0], start: undefined }, {
+    start: undefined,
+    kind: 'run',
+    level: 'medium',
+    duration_s: 1500,
+    steps: 3000,
+    kcal: 210,
+  });
+
+  const hs = decodePayload(wrapFitnessReply(17, 23, [[2, 75], [3, 3600]]));
+  assert.equal(hs.health_score, 75);
+  assert.equal(hs.sedentary_min, 60);
+});
+
+test('assembles pushed 4097 files and decodes real 25-chunk RRI capture', () => {
+  const c = (flag, b) => ({ name: 'x', flag, bytes: Uint8Array.of(b) });
+  const [f] = assembleFiles([c(1, 2), c(2, 9), c(0, 1), c(1, 3)]);
+  assert.equal(hex(f.bytes), '01 02 03 09');
+  assert.ok(f.complete);
+
+  const chunk = decodePayload(fx('036_file.bin'));
+  assert.equal(chunk.kind, 'file');
+  assert.equal(chunk.name, '2026-10-28-2116_RRI_Data.bin.txt');
+  assert.equal(chunk.bytes.length, 7200);
+
+  const r = decodeRri(chunk.name, fx('rri_assembled.bin'));
+  assert.equal(r.slots, 87402);
+  assert.equal(r.end, parseNameTime(chunk.name));
+  assert.equal(r.start, r.end - 87402 * 1000);
+  assert.equal(r.beats.length, 16580 + 1063);
+  assert.equal(r.beats.filter(([, v]) => v >= 250 && v <= 3000).length, 16580);
+  assert.equal(r.beats.find(([, v]) => v >= 250 && v <= 3000)[0], r.start + 8817 * 1000);
+});
+
+test('transport chunking, ACKs, out-of-order reassembly, NACK and resend handling', async () => {
+  const writes = [];
+  let notifyCb = null;
+  const mockAdapter = {
+    async connect(onNotify) { notifyCb = onNotify; },
+    async disconnect() {},
+    isConnected: () => true,
+    async writeCharacteristic(uuid, bytes) { writes.push([uuid, hex(bytes)]); },
+  };
+  const t = new NoiseRepTransport(mockAdapter);
+  await mockAdapter.connect((u, b) => t.onNotify(u, b), () => {});
+
+  // Multi-chunk send with resend request (00 00 01 05 01 00)
+  const sendPromise = t.send(cmd.deviceInfo(), 1, 500);
+  await new Promise((r) => setTimeout(r, 5));
+  notifyCb(WRITE_CHAR_UUID, Uint8Array.of(0, 0, 1, 1)); // Start ACK
+  await sendPromise;
+  assert.deepEqual(writes, [
+    [WRITE_CHAR_UUID, '00 00 00 00 02 00'],
+    [WRITE_CHAR_UUID, '01 00 08'],
+    [WRITE_CHAR_UUID, '02 00 20'],
+  ]);
+
+  // Out-of-order incoming transfer from band (chunk 2 before chunk 1)
+  notifyCb(READ_CHAR_UUID, Uint8Array.of(0, 0, 0, 0, 2, 0));
+  notifyCb(READ_CHAR_UUID, Uint8Array.of(2, 0, 0x20));
+  notifyCb(READ_CHAR_UUID, Uint8Array.of(1, 0, 0x08));
+  assert.equal(hex(await t.recv(200)), '08 20');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(writes.slice(3), [
+    [READ_CHAR_UUID, '00 00 01 01'],
+    [READ_CHAR_UUID, '00 00 01 00'],
+  ]);
+
+  // Band NACK rejection
+  const nackSend = t.send(cmd.deviceInfo(), 242, 500);
+  await new Promise((r) => setTimeout(r, 5));
+  notifyCb(WRITE_CHAR_UUID, Uint8Array.of(0, 0, 1, 2));
+  await assert.rejects(nackSend, /NACK/);
+});
+
+test('NoiseRepClient streams live, syncs read-only without 115, and allows opt-in 115 confirm', async () => {
+  const BASIC = encode([
+    [1, 165],
+    [12, encode([[4, encode([[1, 307], [2, 800], [3, 233], [4, 70], [5, 97], [7, encode([[1, 59], [2, 2]])], [13, 53], [14, 821]])]])],
+  ]);
+  const indexBin = fx('001_index.bin');
+  const fileBin = fx('036_file.bin');
+
+  const sentCommands = [];
+  let onNotify = null;
+  let onDrop = null;
+  let isConn = false;
+  let expected = 0;
+  let parts = [];
+
+  const replyFramed = (payload) =>
+    setTimeout(() => {
+      onNotify?.(READ_CHAR_UUID, Uint8Array.of(0, 0, 0, 0, 1, 0));
+      onNotify?.(READ_CHAR_UUID, Uint8Array.of(1, 0, ...payload));
+    }, 1);
+
+  const adapter = {
+    async connect(nCb, dCb) {
+      onNotify = nCb;
+      onDrop = dCb;
+      isConn = true;
+    },
+    async disconnect() {
+      isConn = false;
+    },
+    isConnected: () => isConn,
+    getMaxWriteBytes: () => 244,
+    async writeCharacteristic(uuid, bytes) {
+      if (uuid !== WRITE_CHAR_UUID) return;
+      if (bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 0) {
+        expected = bytes[4] | (bytes[5] << 8);
+        parts = [];
+        setTimeout(() => onNotify?.(WRITE_CHAR_UUID, Uint8Array.of(0, 0, 1, 1)), 1);
+        return;
+      }
+      parts.push(bytes.slice(2));
+      if (parts.length < expected) return;
+      const full = Uint8Array.from(parts.flatMap((p) => [...p]));
+      setTimeout(() => onNotify?.(WRITE_CHAR_UUID, Uint8Array.of(0, 0, 1, 0)), 1);
+      const t = field(full, 1);
+      sentCommands.push(t);
+
+      if (t === 164 && field(field(full, 12), 3) === 0) replyFramed(BASIC);
+      else if (t === 112) replyFramed(indexBin);
+      else if (t === 113) replyFramed(wrapFitnessReply(2, 4, [[3, Uint8Array.of(60, 0xff, 70)]]));
+      else if (t === 117) replyFramed(fileBin);
+      else replyFramed(encode([[1, t], [100, 0]]));
+    },
+  };
+
+  const lives = [];
+  const client = new NoiseRepClient(adapter, { onLive: (s) => lives.push(s) });
+  await client.connect();
+  assert.ok(client.connected);
+
+  await client.setLive(true);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(lives[0].heart_rate, 70);
+  assert.equal(lives[0].steps, 307);
+
+  // Read-only sync must NEVER send 115
+  sentCommands.length = 0;
+  const ro = await client.sync({ fileWaitMs: 30, filesCapMs: 80 });
+  assert.equal(ro.records.length, 19);
+  assert.equal(ro.files[0].rri.slots, 3600);
+  assert.ok(!sentCommands.includes(115));
+
+  // Verify READ_ONLY_PROBES safety invariant
+  const dangerousIds = [0, 21, 23, 24, 26, 28, 48, 68, 69, 71, 73, 97, 115, 120, 121, 144, 355, 4098, 4105, 4107, 4109];
+  for (const [id] of READ_ONLY_PROBES) {
+    assert.ok(!dangerousIds.includes(id), `unsafe command id ${id} in READ_ONLY_PROBES`);
+  }
+
+  // Simulate unexpected drop -> reconnect
+  isConn = false;
+  onDrop();
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.ok(client.connected);
+
+  await client.disconnect();
+  assert.equal(client.connected, false);
+});
+
+test('derived vitals & daily readiness scores match Python reference', () => {
+  const day = new Date(2026, 9, 28).getTime();
+  const series = (file, stepS) =>
+    decodePayload(fx(file))
+      .samples.map((v, i) => [day + i * stepS * 1000, v])
+      .filter(([, v]) => v > 0);
+
+  const hr = series('002_series-113-2.bin', 30);
+  const movement = series('008_series-113-14.bin', 300);
+  const rri = decodeRri('2026-10-28-2116_RRI_Data.bin.txt', fx('rri_assembled.bin'));
+  const beats = rri.beats.filter(([, v]) => v >= 250 && v <= 3000);
+
+  const H = 3600 * 1000;
+  const night = stageNight(day, day + 9 * H, hr, movement, beats);
+  const summary = summarizeNight(day, night);
+  assert.deepEqual(
+    [summary.total_min, summary.deep_min, summary.light_min, summary.rem_min, summary.awake_min, summary.latency_min, summary.efficiency],
+    [370, 75, 235, 60, 170, 165, 69],
+  );
+  assert.equal(nightlyRhr(hr, day, day + 9 * H), 50.2);
+  assert.equal(hrvWindows(beats, rri.start, rri.end).length, 73);
+  assert.equal(nightlyHrv(beats, rri.start, rri.end), 137.5);
+
+  const bpm = decodePayload(fx('002_series-113-2.bin')).samples.filter((v) => v > 0);
+  assert.equal(hrMax(null, bpm), 190);
+  assert.equal(strain(bpm, 190).score, 73.4);
+  assert.equal(sleepNeedMin(null), 480);
+  assert.equal(sleepDebtMin([420, 300, 480], 480), 240);
+
+  const hist = [
+    { hrv: 80, rhr: 55 },
+    { hrv: 90, rhr: 53 },
+    { hrv: 85, rhr: 54 },
+    { hrv: 95, rhr: 52 },
+    { hrv: 70, rhr: 57 },
+  ];
+  assert.equal(recovery(100, 51, null, hist), 97.8);
+  assert.equal(recovery(90, 53, null, hist.slice(0, 3)), null);
+});

@@ -1,0 +1,124 @@
+import CoreBluetooth
+import Foundation
+
+public enum NoiseRepUUIDs {
+    public static let bandNamePrefix = "Noise_REP_"
+
+    /// Vendor GATT service (note base 00807f, not Bluetooth SIG 00805f).
+    public static let service = CBUUID(string: "16186f00-0000-1000-8000-00807f9b34fb")
+    /// Band -> app replies, live SEBasicData pushes, and type-4097 file chunks (Notify + App ACK write).
+    public static let readChar = CBUUID(string: "16186f01-0000-1000-8000-00807f9b34fb")
+    /// App -> band packetized commands (Write) + Band ACK notifications (Notify).
+    public static let writeChar = CBUUID(string: "16186f02-0000-1000-8000-00807f9b34fb")
+    /// Sport / activity detail notifications + App ACK write.
+    public static let actChar = CBUUID(string: "16186f03-0000-1000-8000-00807f9b34fb")
+    /// Large file upload (OTA / watch faces / AGPS).
+    public static let largeFileChar = CBUUID(string: "16186f04-0000-1000-8000-00807f9b34fb")
+    /// Auxiliary vendor write characteristic.
+    public static let auxChar = CBUUID(string: "16186f05-0000-1000-8000-00807f9b34fb")
+
+    /// Advertising service data UUID (0xFE78) carrying deviceType & firmware version.
+    public static let advertisingServiceData = CBUUID(string: "0000fe78-0000-1000-8000-00807f9b34fb")
+
+    public static let notifyCharacteristics: [CBUUID] = [readChar, writeChar, actChar]
+}
+
+public enum NoiseRepProtocol {
+    public static let ackStart = Data([0x00, 0x00, 0x01, 0x01])
+    public static let ackEnd = Data([0x00, 0x00, 0x01, 0x00])
+
+    public static let defaultChunkPayloadBytes = 242
+    public static let pollIntervalSeconds: TimeInterval = 10.0
+    public static let writeTimeoutSeconds: TimeInterval = 6.0
+    public static let replyTimeoutSeconds: TimeInterval = 6.0
+    public static let recvTimeoutSeconds: TimeInterval = 10.0
+    public static let liveDrainPauseSeconds: TimeInterval = 1.5
+    public static let fileIdleTimeoutSeconds: TimeInterval = 12.0
+    public static let fileTotalCapSeconds: TimeInterval = 180.0
+    public static let maxSilentPolls = 3
+    public static let reconnectBaseSeconds: TimeInterval = 1.0
+    public static let reconnectMaxSeconds: TimeInterval = 30.0
+}
+
+public enum NoiseRepCommandID: UInt32 {
+    case mtuRequestChange = 0
+    case inquiryBindingStatus = 16
+    case bindingCheck = 17
+    case bindingResult = 18
+    case verifyUserNumber = 19
+    case getDeviceInfo = 32
+    case getDeviceBatteryStatus = 33
+    case setSystemTime = 48
+    case setUserProfile = 68
+    case getFitnessTypeIdList = 112
+    case requestFitnessTypeId = 113
+    case confirmFitnessTypeId = 115
+    case getFitnessSportIdList = 117
+    case fitnessDataReceptionStatus = 123
+    case phoneSendBasicDataReport = 164
+    case reportBasicData = 165
+    case getRingWearStatus = 420
+    case fileInfoUpdate = 4097
+}
+
+public enum NoiseRepMetricMeta {
+    public static let fallbackIds = [2, 4, 8, 14, 18, 19, 17, 0, 21, 22, 23, 26, 27, 25, 11, 12]
+    public static let extraRecordIds = [15, 16, 20]
+
+    public static let names: [Int: String] = [
+        0: "Daily activity",
+        2: "Heart rate (bpm)",
+        4: "SpO2 (%)",
+        8: "Skin temp (°C)",
+        11: "Standing hours",
+        12: "Activity minutes",
+        14: "Movement level",
+        15: "Sleep",
+        16: "Naps",
+        17: "Health score",
+        18: "Activity indicator",
+        19: "Respiratory rate (brpm)",
+        20: "Auto workouts",
+        21: "Body battery",
+        22: "Stress",
+        23: "Band battery (%)",
+        25: "Post-workout HR",
+        26: "Sleep RRI",
+        27: "Sleep HRV (ms)"
+    ]
+
+    /// metricId -> (bodyField, bytesPerSample, scale)
+    public static let arrayLayouts: [Int: (field: Int, width: Int, scale: Double)] = [
+        2: (3, 1, 1.0),
+        4: (3, 1, 1.0),
+        8: (3, 2, 0.01),
+        11: (3, 1, 1.0),
+        12: (3, 1, 1.0),
+        14: (2, 1, 1.0),
+        18: (2, 1, 1.0),
+        19: (2, 1, 1.0),
+        21: (3, 1, 1.0),
+        22: (3, 1, 1.0),
+        23: (3, 1, 1.0),
+        27: (2, 1, 1.0)
+    ]
+
+    public static let sleepStages: [Int: String] = [0: "awake", 1: "light", 2: "deep", 3: "rem"]
+    public static let workoutKinds: [Int: String] = [0: "activity", 1: "walk", 2: "run"]
+    public static let workoutLevels: [Int: String] = [0: "low", 1: "medium", 2: "high"]
+}
+
+public struct NoiseRepAdvertisingMeta: Sendable {
+    public let deviceType: UInt16
+    public let isDfuMode: Bool
+    public let firmwareVersion: String?
+
+    public static func parse(serviceData data: Data) -> NoiseRepAdvertisingMeta? {
+        guard data.count >= 8 else { return nil }
+        let base = Data(data)
+        let deviceType = UInt16(base[6]) | (UInt16(base[7]) << 8)
+        let isDfu = (deviceType == 50_000 && base.count == 8)
+        let fw: String? = base.count >= 11 ? "\(base[8]).\(base[9]).\(base[10])" : nil
+        return NoiseRepAdvertisingMeta(deviceType: deviceType, isDfuMode: isDfu, firmwareVersion: fw)
+    }
+}
