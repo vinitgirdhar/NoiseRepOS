@@ -56,11 +56,15 @@ export const CMD = {
   SET_USER_PROFILE: 68,
   GET_GOMORE_ALLDAY_SLEEP_CONFIG: 72,
   SET_GOMORE_AUTO_ACTIVE_SPORT_CONFIG: 73,
+  PHONE_SPORT_DATA: 98,
+  WEAR_SPORT_DATA: 99,
   GET_AUTO_SPORT_DATA_LIST: 110,
   GET_FITNESS_TYPE_ID_LIST: 112,
   REQUEST_FITNESS_TYPE_ID: 113,
   CONFIRM_FITNESS_TYPE_ID: 115,
   GET_FITNESS_SPORT_ID_LIST: 117,
+  REQUEST_FITNESS_SPORT_ID_LIST: 119,
+  CONFIRM_FITNESS_SPORT_ID_LIST: 121,
   GET_FITNESS_NO_SLEEP_TYPE_ID_LIST: 122,
   FITNESS_DATA_RECEPTION_STATUS: 123,
   PREPARE_OTA: 144,
@@ -71,7 +75,9 @@ export const CMD = {
   GET_VIBRATION_INTENSITY: 232,
   GET_SIMPLE_SETTING_SUMMARY: 250,
   GET_GOMORE_AUTO_ACTIVE_SPORT_CONFIG: 320,
+  SET_RING_SPORT_STATUS: 355,
   GET_RING_SPORT_STATUS: 356,
+  RING_WEAR_SPORT_DATA: 363,
   GET_RING_WEAR_STATUS: 420,
   GET_SPO2_MONITOR: 752,
   SET_SPO2_MONITOR: 753,
@@ -146,6 +152,100 @@ export const WORKOUT_LEVEL_MAP: Record<number, 'low' | 'medium' | 'high'> = {
   1: 'medium',
   2: 'high',
 };
+
+/** `SERingSportStatusData` lifecycle transitions for cmd `355` (`SET_RING_SPORT_STATUS`). */
+export const SPORT_STATUS = {
+  NONE: 0,
+  START: 1,
+  PAUSE: 2,
+  RESUME: 3,
+  END: 4,
+} as const;
+
+export type SportStatusCode = (typeof SPORT_STATUS)[keyof typeof SPORT_STATUS];
+
+export const SPORT_START_ERROR_MAP: Record<number, 'none' | 'low_power' | 'unwear' | 'charging' | 'sporting'> = {
+  0: 'none',
+  1: 'low_power',
+  2: 'unwear',
+  3: 'charging',
+  4: 'sporting',
+};
+
+export const SPORT_END_REASON_MAP: Record<number, 'none' | 'low_power' | 'timeout' | 'memover' | 'charge'> = {
+  0: 'none',
+  1: 'low_power',
+  2: 'timeout',
+  3: 'memover',
+  4: 'charge',
+};
+
+export const WORKOUT_STREAM_LEVEL_MAP: Record<number, 'inactive' | 'low' | 'medium' | 'high'> = {
+  0: 'inactive',
+  1: 'low',
+  2: 'medium',
+  3: 'high',
+};
+
+/**
+ * Multi-workout `startsport_type` identifiers from `Sporting.proto` (`SEInfoWearSportType`).
+ * `OUTSIDE_MOVE (2)` is wire-verified for Outdoor Walk in NoiseFit `V2.4.9` captures.
+ */
+export const SPORT_TYPES = {
+  NONE: 0,
+  OUTSIDE_RUN: 1,
+  OUTSIDE_MOVE: 2,
+  INDOOR_RUN: 3,
+  CLIMB: 4,
+  CROSS_COUNTRY: 5,
+  OUTSIDE_CYCLE: 6,
+  INDOOR_CYCLE: 7,
+  FREE_SPORT: 8,
+  BASKETBALL: 9,
+  FOOTBALL: 10,
+  TABLE_TENNIS: 11,
+  BADMINTON: 12,
+  OUTSIDE_HIKING: 13,
+  INDOOR_SWIMMING: 21,
+  OPEN_WATER: 22,
+  CORE_TRAINING: 23,
+  MIXED_AEROBIC: 24,
+  STRENGTH_TRAINING: 25,
+  STRETCHING: 26,
+  CLIMBING_MACHINE: 27,
+  PILATES: 28,
+  FLEXIBILITY_TRAINING: 29,
+  INDOOR_FITNESS: 30,
+  STEPPER: 31,
+  GYMNASTICS: 33,
+  ELLIPTICAL: 34,
+  YOGA: 35,
+  CRICKET: 39,
+  DANCE: 52,
+  BOXING: 56,
+  HIIT: 64,
+  INDOOR_RUNNING: 66,
+  CROSSFIT: 84,
+  AEROBICS: 85,
+  FUNCTIONAL_TRAINING: 94,
+  TENNIS: 105,
+  ROWING_MACHINE: 121,
+  ROPE_SKIPPING: 122,
+  INDOOR_WALKING: 135,
+  TREADMILL: 151,
+  INDOOR_RUNNING_RING: 206,
+  OUTDOOR_RUNNING_RING: 207,
+  OUTDOOR_WALKING_RING: 208,
+  INDOOR_CYCLING_RING: 209,
+  OUTDOOR_CYCLING_RING: 210,
+  BADMINTON_RING: 211,
+  TENNIS_RING: 212,
+  SOCCER_RING: 213,
+  CRICKET_RING: 214,
+  YOGA_RING: 215,
+} as const;
+
+export type SportTypeId = (typeof SPORT_TYPES)[keyof typeof SPORT_TYPES] | (number & {});
 
 /** Strictly read-only diagnostic commands safe to run against any Noise REP band. */
 export const READ_ONLY_PROBES: ReadonlyArray<readonly [id: number, label: string]> = [

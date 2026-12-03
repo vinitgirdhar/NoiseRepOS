@@ -24,14 +24,19 @@ public final class NoiseRepManager: NSObject, @unchecked Sendable {
 
     private var wantConnected = false
     private var isLiveEnabled = false
+    private var activeWorkoutType: UInt32?
     private var isBusy = false
     private var retryCount = 0
     private var silentPolls = 0
     private var sawTraffic = false
     private var pollTimer: DispatchSourceTimer?
+    private var actCollector: (@Sendable (Data) -> Void)?
 
     public var onStateChange: (@Sendable (ConnectionState) -> Void)?
     public var onLiveSample: (@Sendable (LiveSample) -> Void)?
+    public var onWorkoutSample: (@Sendable (LiveWorkoutSample) -> Void)?
+    public var onWorkoutStatus: (@Sendable (RingSportStatus) -> Void)?
+    public var onWorkoutDetail: (@Sendable (SportDetail6f03) -> Void)?
     public var onWearStatus: (@Sendable (Bool) -> Void)?
     public var onLog: (@Sendable (String) -> Void)?
 
@@ -52,6 +57,9 @@ public final class NoiseRepManager: NSObject, @unchecked Sendable {
         Task {
             await self.transport.setIdleHandler { [weak self] msg in
                 self?.handleIdleMessage(msg)
+            }
+            await self.transport.setActHandler { [weak self] raw in
+                self?.handleActMessage(raw)
             }
         }
     }
@@ -92,6 +100,207 @@ public final class NoiseRepManager: NSObject, @unchecked Sendable {
             NoiseRepCommands.setSystemTime(epochSeconds: epochSec, offsetSeconds: tzOffsetSec, is12Hour: use12HourFormat),
             maxChunkPayload: maxChunkPayloadBytes()
         )
+    }
+
+    private func sendAndMatch(payload: Data, expectedType: Int) async throws -> Data? {
+        guard peripheral?.state == .connected else { throw NoiseRepError.notConnected }
+        guard !isBusy else { throw NoiseRepError.busy }
+        let chunkSize = maxChunkPayloadBytes()
+        try await transport.send(payload, maxChunkPayload: chunkSize)
+        let deadline = Date().addingTimeInterval(NoiseRepProtocol.replyTimeoutSeconds)
+        while Date() < deadline {
+            let remaining = max(0.05, deadline.timeIntervalSinceNow)
+            guard let msg = try? await transport.recv(timeoutSeconds: remaining) else { return nil }
+            if ProtoWire.optionalIntField(msg, 1) == expectedType { return msg }
+            handleIdleMessage(msg)
+        }
+        return nil
+    }
+
+    /// Read-only query of current on-band workout status (`356 GET_RING_SPORT_STATUS`).
+    public func getWorkoutStatus() async throws -> RingSportStatus? {
+        guard let msg = try await sendAndMatch(
+            payload: NoiseRepCommands.ringSportStatus(),
+            expectedType: Int(NoiseRepCommandID.getRingSportStatus.rawValue)
+        ), let st = NoiseRepDecoder.parseRingSportStatus(msg) else { return nil }
+        activeWorkoutType = st.isSportActive ? st.sportType : nil
+        onWorkoutStatus?(st)
+        return st
+    }
+
+    /// Start high-frequency workout sensor tracking (`355`, `cfg0 -> cfg3` + `363` live stream).
+    public func startWorkout(sportType: NoiseRepSportType = .outsideWalk, timestampSec: UInt64? = nil) async throws -> RingSportStatus? {
+        try await startWorkout(rawSportType: sportType.rawValue, timestampSec: timestampSec)
+    }
+
+    public func startWorkout(rawSportType: UInt32, timestampSec: UInt64? = nil) async throws -> RingSportStatus? {
+        let msg = try await sendAndMatch(
+            payload: NoiseRepCommands.workoutControl(
+                status: .start,
+                sportType: rawSportType,
+                timestampSec: timestampSec ?? UInt64(Date().timeIntervalSince1970)
+            ),
+            expectedType: Int(NoiseRepCommandID.setRingSportStatus.rawValue)
+        )
+        guard let msg, let st = NoiseRepDecoder.parseRingSportStatus(msg) else { return nil }
+        if st.startStatus != 0 {
+            throw NoiseRepError.workoutRejected("\(st.startError) (\(st.startStatus))")
+        }
+        activeWorkoutType = st.isSportActive ? st.sportType : rawSportType
+        onWorkoutStatus?(st)
+        return st
+    }
+
+    /// Pause the running workout (`355`, freezes active duration & pauses `363`).
+    public func pauseWorkout(sportType: NoiseRepSportType? = nil, timestampSec: UInt64? = nil) async throws -> RingSportStatus? {
+        let rawType = sportType?.rawValue ?? activeWorkoutType ?? NoiseRepSportType.outsideWalk.rawValue
+        guard let msg = try await sendAndMatch(
+            payload: NoiseRepCommands.workoutControl(
+                status: .pause,
+                sportType: rawType,
+                timestampSec: timestampSec ?? UInt64(Date().timeIntervalSince1970)
+            ),
+            expectedType: Int(NoiseRepCommandID.setRingSportStatus.rawValue)
+        ), let st = NoiseRepDecoder.parseRingSportStatus(msg) else { return nil }
+        onWorkoutStatus?(st)
+        return st
+    }
+
+    /// Resume a paused workout (`355`).
+    public func resumeWorkout(sportType: NoiseRepSportType? = nil, timestampSec: UInt64? = nil) async throws -> RingSportStatus? {
+        let rawType = sportType?.rawValue ?? activeWorkoutType ?? NoiseRepSportType.outsideWalk.rawValue
+        guard let msg = try await sendAndMatch(
+            payload: NoiseRepCommands.workoutControl(
+                status: .resume,
+                sportType: rawType,
+                timestampSec: timestampSec ?? UInt64(Date().timeIntervalSince1970)
+            ),
+            expectedType: Int(NoiseRepCommandID.setRingSportStatus.rawValue)
+        ), let st = NoiseRepDecoder.parseRingSportStatus(msg) else { return nil }
+        onWorkoutStatus?(st)
+        return st
+    }
+
+    /// Stop workout mode on the band (`355`, switches PPG back `cfg3 -> cfg0`).
+    /// Set `fetchDetails: true` to read queued `6f03` `0x88`/`0x89` summary blocks non-destructively.
+    public func stopWorkout(
+        sportType: NoiseRepSportType? = nil,
+        timestampSec: UInt64? = nil,
+        fetchDetails: Bool = false,
+        confirm: Bool = false
+    ) async throws -> StopWorkoutResult {
+        let rawType = sportType?.rawValue ?? activeWorkoutType ?? NoiseRepSportType.outsideWalk.rawValue
+        let msg = try await sendAndMatch(
+            payload: NoiseRepCommands.workoutControl(
+                status: .end,
+                sportType: rawType,
+                timestampSec: timestampSec ?? UInt64(Date().timeIntervalSince1970)
+            ),
+            expectedType: Int(NoiseRepCommandID.setRingSportStatus.rawValue)
+        )
+        activeWorkoutType = nil
+        let st = msg.flatMap(NoiseRepDecoder.parseRingSportStatus)
+        if let st { onWorkoutStatus?(st) }
+        let details = fetchDetails ? try await fetchWorkoutDetails(confirm: confirm) : nil
+        return StopWorkoutResult(status: st, details: details)
+    }
+
+    private final class WorkoutCollectorBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var lastActAt = Date()
+        private var result = WorkoutHistoryResult()
+
+        func append(_ raw: Data, parsed: SportDetail6f03?) {
+            lock.lock()
+            lastActAt = Date()
+            result.rawBlocks.append(raw)
+            if let parsed { result.details.append(parsed) }
+            lock.unlock()
+        }
+
+        func setSportIds(_ entries: [SportIdEntry]) {
+            lock.lock()
+            result.sportIds = entries
+            lock.unlock()
+        }
+
+        func status() -> (hasAny: Bool, quietFor: TimeInterval) {
+            lock.lock()
+            defer { lock.unlock() }
+            return (!result.rawBlocks.isEmpty, Date().timeIntervalSince(lastActAt))
+        }
+
+        func snapshot() -> WorkoutHistoryResult {
+            lock.lock()
+            defer { lock.unlock() }
+            return result
+        }
+    }
+
+    /// Fetch queued workout records (`117 -> 119 -> 6f03`).
+    /// Never sends `121` (`CONFIRM_FITNESS_SPORT_ID_LIST`) unless `confirm: true`.
+    public func fetchWorkoutDetails(confirm: Bool = false, waitSeconds: TimeInterval = 3.0) async throws -> WorkoutHistoryResult {
+        guard peripheral?.state == .connected else { throw NoiseRepError.notConnected }
+        guard !isBusy else { throw NoiseRepError.busy }
+        isBusy = true
+        let chunkSize = maxChunkPayloadBytes()
+        await transport.setIdleHandler(nil)
+
+        let box = WorkoutCollectorBox()
+        actCollector = { raw in
+            box.append(raw, parsed: NoiseRepDecoder.decodeSportDetail6f03(raw))
+        }
+
+        func finishBusy() async {
+            actCollector = nil
+            await transport.setIdleHandler { [weak self] msg in self?.handleIdleMessage(msg) }
+            if isLiveEnabled, peripheral?.state == .connected {
+                try? await transport.send(NoiseRepCommands.liveStart(), maxChunkPayload: chunkSize)
+            }
+            isBusy = false
+        }
+
+        do {
+            if isLiveEnabled {
+                try await transport.send(NoiseRepCommands.liveStop(), maxChunkPayload: chunkSize)
+            }
+            try await Task.sleep(nanoseconds: UInt64(NoiseRepProtocol.liveDrainPauseSeconds * 1_000_000_000))
+            _ = await transport.drainQueued()
+
+            try await transport.send(NoiseRepCommands.ctl117(), maxChunkPayload: chunkSize)
+            var rawIds: Data?
+            let idDeadline = Date().addingTimeInterval(NoiseRepProtocol.replyTimeoutSeconds)
+            while Date() < idDeadline {
+                guard let reply = try? await transport.recv(timeoutSeconds: max(0.05, idDeadline.timeIntervalSinceNow)) else { break }
+                if ProtoWire.optionalIntField(reply, 1) == Int(NoiseRepCommandID.getFitnessSportIdList.rawValue),
+                   case .sportIds(let raw, let entries) = try? NoiseRepDecoder.decodePayload(reply) {
+                    rawIds = raw
+                    box.setSportIds(entries)
+                    break
+                }
+            }
+
+            if let rawIds, rawIds.count >= 7 {
+                try await transport.send(NoiseRepCommands.requestSportIds(rawIds), maxChunkPayload: chunkSize)
+                let hardEnd = Date().addingTimeInterval(max(waitSeconds, 6.0))
+                while Date() < hardEnd {
+                    try? await Task.sleep(nanoseconds: 80_000_000)
+                    let st = box.status()
+                    if st.hasAny && st.quietFor >= 0.6 { break }
+                    if !st.hasAny && st.quietFor >= waitSeconds { break }
+                }
+                if confirm && box.status().hasAny {
+                    try await transport.send(NoiseRepCommands.confirmSportIds(rawIds), maxChunkPayload: chunkSize)
+                    _ = try? await transport.recv(timeoutSeconds: NoiseRepProtocol.replyTimeoutSeconds)
+                }
+            }
+
+            await finishBusy()
+            return box.snapshot()
+        } catch {
+            await finishBusy()
+            throw error
+        }
     }
 
     /// Full read-only (default) or opt-in confirmed history sync.
@@ -137,6 +346,8 @@ public final class NoiseRepManager: NSObject, @unchecked Sendable {
                 onProgress?(SyncProgress(stage: .files, label: chunk.name, done: 0, total: 0, chunks: fileChunks.count, bytes: totalBytes))
             case .status(let type, _), .unknown(let type):
                 result.unknown.append((label, type))
+            case .sportStatus, .workoutLive, .sportIds:
+                break
             }
         }
 
@@ -234,6 +445,20 @@ public final class NoiseRepManager: NSObject, @unchecked Sendable {
             onWearStatus?(worn)
         } else if let live = NoiseRepDecoder.parseBasicData(payload) {
             onLiveSample?(live)
+        } else if let workout = NoiseRepDecoder.parseWorkoutStream(payload) {
+            onWorkoutSample?(workout)
+        } else if let st = NoiseRepDecoder.parseRingSportStatus(payload) {
+            activeWorkoutType = st.isSportActive ? st.sportType : nil
+            onWorkoutStatus?(st)
+        }
+    }
+
+    private func handleActMessage(_ raw: Data) {
+        sawTraffic = true
+        silentPolls = 0
+        actCollector?(raw)
+        if let parsed = NoiseRepDecoder.decodeSportDetail6f03(raw) {
+            onWorkoutDetail?(parsed)
         }
     }
 
@@ -291,7 +516,9 @@ public final class NoiseRepManager: NSObject, @unchecked Sendable {
                 }
             }
             self.sawTraffic = false
-            let cmd = self.isLiveEnabled ? NoiseRepCommands.liveStart() : NoiseRepCommands.wearQuery()
+            let cmd = self.isLiveEnabled
+                ? NoiseRepCommands.liveStart()
+                : (self.activeWorkoutType != nil ? NoiseRepCommands.ringSportStatus() : NoiseRepCommands.wearQuery())
             let maxBytes = self.maxChunkPayloadBytes()
             Task { try? await self.transport.send(cmd, maxChunkPayload: maxBytes) }
         }

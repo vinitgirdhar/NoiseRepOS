@@ -137,12 +137,99 @@ public struct LiveSample: Sendable {
     public let batteryStatus: Int?
 }
 
+public struct RingSportStatus: Sendable {
+    public let commandId: Int
+    public let isSportNoSync: Bool
+    public let isSportActive: Bool
+    public let endStatus: Int
+    public let endReason: String
+    public let sportStatus: Int
+    public let startStatus: Int
+    public let startError: String
+    public let sportType: UInt32
+    public let startTimestamp: UInt32
+    public let durationSeconds: UInt32
+}
+
+public struct LiveWorkoutSample: Sendable {
+    public let at: Date
+    public let heartRate: Int
+    public let calories: Int
+    public let steps: Int?
+    public let distanceMeters: Int?
+    public let sportTimestamp: UInt32?
+    public let sportLevel: String
+    public let sportLevelCode: Int
+    public let hrZones: [Int]
+}
+
+public struct SportIdEntry: Sendable {
+    public let timestamp: UInt32
+    public let timezoneQuarterHours: Int8
+    public let version: UInt8
+    public let flags: UInt8
+    public let recordKind: String
+    public let hex: String
+}
+
+public struct WorkoutPointSegment: Sendable {
+    public let startTimestamp: UInt32
+    public let count: Int
+    public let hrSamples: [Int]
+}
+
+public struct SportDetailPoints: Sendable {
+    public let idHex: String
+    public let timestamp: UInt32
+    public let crcValid: Bool
+    public let segments: [WorkoutPointSegment]
+}
+
+public struct SportDetailReport: Sendable {
+    public let idHex: String
+    public let startTimestamp: UInt32
+    public let endTimestamp: UInt32
+    public let durationSeconds: UInt32
+    public let distanceMeters: UInt32
+    public let calories: UInt32
+    public let steps: UInt32
+    public let avgHeartRate: UInt8
+    public let maxHeartRate: UInt8
+    public let minHeartRate: UInt8
+    public let avgCadence: UInt32
+    public let maxCadence: UInt32
+    public let fatBurnSeconds: UInt32
+    public let warmUpSeconds: UInt32
+    public let slowestPace: UInt32
+    public let avgPace: UInt32
+    public let crcValid: Bool
+}
+
+public enum SportDetail6f03: Sendable {
+    case points(SportDetailPoints)
+    case report(SportDetailReport)
+}
+
+public struct WorkoutHistoryResult: Sendable {
+    public var sportIds: [SportIdEntry] = []
+    public var details: [SportDetail6f03] = []
+    public var rawBlocks: [Data] = []
+}
+
+public struct StopWorkoutResult: Sendable {
+    public let status: RingSportStatus?
+    public let details: WorkoutHistoryResult?
+}
+
 public enum DecodedPayload: Sendable {
     case status(type: Int, code: Int)
     case device(DeviceInfo)
     case index([IndexEntry])
     case fitness(FitnessRecord)
     case file(FileChunkReply)
+    case sportStatus(RingSportStatus)
+    case workoutLive(LiveWorkoutSample)
+    case sportIds(raw: Data, entries: [SportIdEntry])
     case unknown(type: Int)
 }
 
@@ -174,6 +261,7 @@ public enum NoiseRepError: Error, LocalizedError {
     case bandNack
     case bluetoothUnavailable(String)
     case characteristicMissing(String)
+    case workoutRejected(String)
 
     public var errorDescription: String? {
         switch self {
@@ -183,6 +271,7 @@ public enum NoiseRepError: Error, LocalizedError {
         case .bandNack: return "Band rejected transfer with NACK (00 00 01 02)"
         case .bluetoothUnavailable(let msg): return "Bluetooth unavailable: \(msg)"
         case .characteristicMissing(let uuid): return "Missing GATT characteristic \(uuid)"
+        case .workoutRejected(let reason): return "Band rejected workout start: \(reason)"
         }
     }
 }

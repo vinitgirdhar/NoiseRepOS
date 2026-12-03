@@ -72,6 +72,7 @@ function ON_GATT_NOTIFY(charUuid, data):
         async SERIAL_GATT_WRITE(char=charUuid, data=[0x00, 0x00, 0x01, 0x00])     // ACK_END
         DISPATCH_MESSAGE(payload)
 ```
+- **`16186f03` Binary Record Framing:** When `charUuid == 16186f03`, strip `[totalBlocks u16 LE, blockIdx u16 LE]` (`bytes[0..3]`) from the reassembled payload and route to the workout binary record decoder (`decodeSportDetail6f03`) instead of Protobuf `SEWear`.
 **Invariant:** Every BLE operation (CCCD descriptor writes, command chunks, `ACK_START`, `ACK_END`) **MUST** pass through one serialized FIFO GATT write queue (`SERIAL_GATT_WRITE`). Concurrent GATT operations will be dropped by OS BLE stacks (especially Android).
 
 ---
@@ -162,6 +163,20 @@ Hourly arrays are **big-endian `uint16`** (up to 24 elements = 48 bytes):
 
 ### 4.3 GoMore Sleep (`metric = 15`), Naps (`16`), Health Score (`17`), Auto Workouts (`20`)
 - **`metric = 15`**: Requires `f2 != 0`, `f3 (entry epoch s) > 0`, `f4 (wake epoch s) > 0`. Divide `f5` (total), `f6` (in-bed), `f7` (latency), `f10` (awake), `f11` (light), `f12` (deep), `f13` (REM) by **`60`** (wire unit is **seconds**). Score = `f9`, efficiency = `f8`. Stages list `f14 -> repeated f1`: `{ f1: start epoch s, f3: stage (0=awake, 1=light, 2=deep, 3=rem) }`.
+
+### 4.4 Live Multi-Workout Mode (`355` / `356` / `363` / `117`→`119`→`6f03`)
+1. **Control State Machine (`355`):**
+   - Encode `SEWear { f1: 355, f8: { f10: SERingSportStatusData { f1: 0, f2: 0, f3: 0, f4: status (1=START, 2=PAUSE, 3=RESUME, 4=END), f5: 0, f6: sportType, f7: epochSec, f8: 0 } } }`.
+   - Read band reply `f8.f10`: verify `f5 == 0` (`SPORT_STARTSTATUS_NONE`; non-zero means rejected due to low battery, unwear, charging, or already sporting). `f2` (`is_sport_ing`) is `true` while active/paused, `false` after `END`, and `f8` holds accumulated active seconds.
+2. **Real-Time Workout Stream (`363` on `16186f01`):**
+   - Every ~`2 s` while active (silent while paused), decode `SEWear.id == 363` → `f8.f5`:
+     `heart_rate (f1)`, `calories (f2)`, `steps (f3)`, `distance_m (f4)`, `timestamp (f5)`, `sport_level (f6)`, `hr_zone_1..5 (f7..f11)`.
+3. **Post-Workout `6f03` Binary Summary & Point Trace (`117` → `119`):**
+   - After `END`, send `117` (`08 75`) → split `f9.f3` into 7-byte IDs `[ts u32 LE][tz i8][ver u8][flags u8]`.
+   - To read full workout summary without deleting NoiseFit's queue, send `119` with `f9.f3 = concatenated 7-byte IDs` (skip `121 CONFIRM` unless replacing NoiseFit!).
+   - For each `16186f03` notification block (`bytes[4..]`), verify `IEEE_CRC32(rec[:-4]) == u32_LE(rec[-4:])`:
+     - If `(id[6] & 0x0F) == 0x09` (report): read `start_ts (u32@13)`, `end_ts (u32@17)`, `duration_s (u32@21)`, `distance_m (u32@25)`, `kcal (u32@29)`, `steps (u32@43)`, `max_cadence (u16@47)`, `avg_hr (u8@49)`, `max_hr (u8@50)`, `min_hr (u8@51)`, `fat_burn_s (u32@92)`, `warm_up_s (u32@96)`, `avg_pace (u32@100)`, `avg_cadence (u32@108)`.
+     - If `(id[6] & 0x0F) == 0x08` (points): iterate `[u32 LE cnt][u32 LE segStartTs]` starting at offset `10`, consuming `cnt × 3 B` per segment where byte `[2]` = 1 Hz HR bpm.
 
 ---
 

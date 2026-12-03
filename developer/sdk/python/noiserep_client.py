@@ -16,6 +16,7 @@ import json
 import struct
 import sys
 import time
+import zlib
 from typing import Any
 
 BAND_PREFIX = "Noise_REP_"
@@ -41,6 +42,39 @@ ARRAY_LAYOUT = {
     12: (3, 1, 1.0), 14: (2, 1, 1.0), 18: (2, 1, 1.0), 19: (2, 1, 1.0),
     21: (3, 1, 1.0), 22: (3, 1, 1.0), 23: (3, 1, 1.0), 27: (2, 1, 1.0),
 }
+
+SPORT_STATUS = {"NONE": 0, "START": 1, "PAUSE": 2, "RESUME": 3, "END": 4}
+SPORT_TYPES = {
+    "OUTSIDE_RUN": 1,
+    "OUTSIDE_MOVE": 2,
+    "INDOOR_RUN": 3,
+    "CLIMB": 4,
+    "OUTSIDE_CYCLE": 6,
+    "INDOOR_CYCLE": 7,
+    "FREE_SPORT": 8,
+    "BASKETBALL": 9,
+    "FOOTBALL": 10,
+    "BADMINTON": 12,
+    "OUTSIDE_HIKING": 13,
+    "CORE_TRAINING": 23,
+    "MIXED_AEROBIC": 24,
+    "STRENGTH_TRAINING": 25,
+    "STRETCHING": 26,
+    "PILATES": 28,
+    "ELLIPTICAL": 34,
+    "YOGA": 35,
+    "CRICKET": 39,
+    "HIIT": 64,
+    "INDOOR_RUNNING": 66,
+    "CROSSFIT": 84,
+    "ROWING_MACHINE": 121,
+    "ROPE_SKIPPING": 122,
+    "INDOOR_WALKING": 135,
+    "TREADMILL": 151,
+}
+WORKOUT_STREAM_LEVELS = {0: "inactive", 1: "low", 2: "medium", 3: "high"}
+SPORT_START_ERRORS = {0: "none", 1: "low_power", 2: "unwear", 3: "charging", 4: "sporting"}
+SPORT_END_REASONS = {0: "none", 1: "low_power", 2: "timeout", 3: "memover", 4: "charge"}
 
 
 # ---------------- Protobuf Wire Codec ----------------
@@ -162,6 +196,29 @@ def cmd_ctl123() -> bytes:
 
 def cmd_ctl117() -> bytes:
     return encode_proto([(1, 117)])
+
+
+def cmd_request_sport_ids(sport_ids: bytes) -> bytes:
+    return encode_proto([(1, 119), (9, encode_proto([(3, sport_ids)]))])
+
+
+def cmd_ring_sport_status() -> bytes:
+    return encode_proto([(1, 356)])
+
+
+def cmd_workout_control(status: int, sport_type: int, timestamp_sec: int | None = None) -> bytes:
+    ts = int(time.time()) if timestamp_sec is None else int(timestamp_sec)
+    param = encode_proto([
+        (1, 0),
+        (2, 0),
+        (3, 0),
+        (4, status),
+        (5, 0),
+        (6, sport_type),
+        (7, ts),
+        (8, 0),
+    ])
+    return encode_proto([(1, 355), (8, encode_proto([(10, param)]))])
 
 
 def decode_date(buf: bytes) -> dict[str, Any]:
@@ -298,7 +355,132 @@ def decode_payload(buf: bytes) -> dict[str, Any]:
             "flag": field(f, 3, 0),
         }
 
+    if cmd_type in (355, 356):
+        res = parse_ring_sport_status(buf)
+        if res:
+            return res
+
+    if cmd_type in (363, 99):
+        res = parse_workout_stream(buf)
+        if res:
+            return res
+
+    if cmd_type in (117, 119, 121):
+        f9 = sub(buf, 9)
+        raw_ids = bytes(field(f9, 3, b"") or b"") if f9 else b""
+        return {"kind": "sport_ids", "type": cmd_type, "raw": raw_ids, "entries": parse_sport_ids(raw_ids)}
+
     return {"kind": "unknown", "type": cmd_type}
+
+
+def parse_ring_sport_status(buf: bytes) -> dict[str, Any] | None:
+    cmd_type = field(buf, 1, 0)
+    if cmd_type not in (355, 356):
+        return None
+    d = sub(buf, 8, 10)
+    if not d:
+        return None
+    end_st = field(d, 3, 0)
+    start_st = field(d, 5, 0)
+    return {
+        "kind": "sport_status",
+        "type": cmd_type,
+        "is_sport_no_sync": bool(field(d, 1, 0)),
+        "is_sport_ing": bool(field(d, 2, 0)),
+        "end_status": end_st,
+        "end_reason": SPORT_END_REASONS.get(end_st, f"unknown_{end_st}"),
+        "sport_status": field(d, 4, 0),
+        "start_status": start_st,
+        "start_error": SPORT_START_ERRORS.get(start_st, f"unknown_{start_st}"),
+        "sport_type": field(d, 6, 0),
+        "start_timestamp": field(d, 7, 0),
+        "duration_s": field(d, 8, 0),
+    }
+
+
+def parse_workout_stream(buf: bytes) -> dict[str, Any] | None:
+    cmd_type = field(buf, 1, 0)
+    if cmd_type not in (363, 99):
+        return None
+    d = sub(buf, 8, 5)
+    if not d:
+        return None
+    lvl = field(d, 6, 0)
+    return {
+        "kind": "workout_live",
+        "type": cmd_type,
+        "heart_rate": field(d, 1, 0),
+        "calories": field(d, 2, 0),
+        "steps": field(d, 3),
+        "distance_m": field(d, 4),
+        "sport_timestamp": field(d, 5),
+        "sport_level": WORKOUT_STREAM_LEVELS.get(lvl, "inactive"),
+        "hr_zones": [field(d, i, 0) for i in range(7, 12)],
+    }
+
+
+def parse_sport_ids(raw: bytes) -> list[dict[str, Any]]:
+    entries = []
+    for off in range(0, len(raw) - 6, 7):
+        ts = int.from_bytes(raw[off : off + 4], "little")
+        tz = struct.unpack_from("<b", raw, off + 4)[0]
+        ver = raw[off + 5]
+        flags = raw[off + 6]
+        low = flags & 0x0F
+        rkind = "points" if low == 0x08 else ("report" if low == 0x09 else "unknown")
+        entries.append({"timestamp": ts, "tz_qtr": tz, "version": ver, "flags": flags, "record_kind": rkind, "hex": raw[off : off + 7].hex()})
+    return entries
+
+
+def decode_sport_detail_6f03(buf: bytes) -> dict[str, Any] | None:
+    if len(buf) < 18:
+        return None
+    rec = buf
+    if len(buf) >= 22:
+        tot, idx = struct.unpack_from("<HH", buf, 0)
+        if tot >= 1 and 1 <= idx <= tot and (buf[10] & 0x0F) in (0x08, 0x09):
+            rec = buf[4:]
+    if len(rec) < 18:
+        return None
+    ts = int.from_bytes(rec[0:4], "little")
+    flags = rec[6]
+    low = flags & 0x0F
+    crc_valid = (zlib.crc32(rec[:-4]) & 0xFFFFFFFF) == int.from_bytes(rec[-4:], "little")
+    if low == 0x09 and len(rec) >= 121:
+        return {
+            "kind": "report",
+            "id_hex": rec[:7].hex(),
+            "crc_valid": crc_valid,
+            "start_timestamp": int.from_bytes(rec[13:17], "little"),
+            "end_timestamp": int.from_bytes(rec[17:21], "little"),
+            "duration_s": int.from_bytes(rec[21:25], "little"),
+            "distance_m": int.from_bytes(rec[25:29], "little"),
+            "calories": int.from_bytes(rec[29:33], "little"),
+            "slowest_pace": int.from_bytes(rec[35:39], "little"),
+            "steps": int.from_bytes(rec[43:47], "little"),
+            "max_cadence": int.from_bytes(rec[47:49], "little"),
+            "avg_hr": rec[49],
+            "max_hr": rec[50],
+            "min_hr": rec[51],
+            "fat_burn_s": int.from_bytes(rec[92:96], "little"),
+            "warm_up_s": int.from_bytes(rec[96:100], "little"),
+            "avg_pace": int.from_bytes(rec[100:104], "little"),
+            "avg_cadence": int.from_bytes(rec[108:112], "little"),
+        }
+    if low == 0x08 and len(rec) >= 22:
+        body_end = len(rec) - 4
+        pos = 10
+        segments = []
+        while pos + 8 <= body_end:
+            cnt, seg_ts = struct.unpack_from("<II", rec, pos)
+            pos += 8
+            if cnt == 0 or pos + cnt * 3 > body_end:
+                break
+            hrs = [rec[pos + i * 3 + 2] for i in range(cnt)]
+            pos += cnt * 3
+            segments.append({"start_timestamp": seg_ts, "count": cnt, "hr_samples": hrs})
+        return {"kind": "points", "id_hex": rec[:7].hex(), "timestamp": ts, "crc_valid": crc_valid, "segments": segments}
+    return None
 
 
 def parse_basic_live(buf: bytes) -> dict[str, Any] | None:
@@ -470,13 +652,27 @@ async def main_async(args):
                 except asyncio.TimeoutError:
                     await band.send(cmd_wear_query())
             await band.send(cmd_live(False))
+        elif args.mode == "workout":
+            sport_id = SPORT_TYPES.get(args.sport.upper(), int(args.sport) if args.sport.isdigit() else 2)
+            await band.send(cmd_workout_control(SPORT_STATUS["START"], sport_id))
+            print("Workout started:", decode_payload(await band.recv(6.0)))
+            end = time.monotonic() + args.duration
+            while time.monotonic() < end:
+                try:
+                    raw = await band.recv(4.0)
+                    print(parse_workout_stream(raw) or decode_payload(raw))
+                except asyncio.TimeoutError:
+                    await band.send(cmd_ring_sport_status())
+            await band.send(cmd_workout_control(SPORT_STATUS["END"], sport_id))
+            print("Workout stopped:", decode_payload(await band.recv(6.0)))
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description="Noise REP Band BLE client (read-only)")
-    p.add_argument("mode", choices=["sync", "live"])
+    p = argparse.ArgumentParser(description="Noise REP Band BLE client (read-only / optional workout)")
+    p.add_argument("mode", choices=["sync", "live", "workout"])
     p.add_argument("--out", help="Output JSON file for sync")
-    p.add_argument("--duration", type=int, default=30, help="Seconds to stream in live mode")
+    p.add_argument("--duration", type=int, default=30, help="Seconds to stream in live/workout mode")
+    p.add_argument("--sport", default="OUTSIDE_MOVE", help="Workout type name (SPORT_TYPES) or numeric SEInfoWearSportType id")
     p.add_argument("--scan-timeout", type=float, default=15.0)
     ns = p.parse_args()
     asyncio.run(main_async(ns))

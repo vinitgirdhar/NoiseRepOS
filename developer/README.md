@@ -11,10 +11,10 @@ Everything an external developer needs to understand **how the Noise REP Band co
 | **Device Identity** | `Noise_REP_<4-HEX-MAC>` (`Model: R1`, NoiseFit `LUNA_BAND`) | `[HW-VERIFIED]` (fw `1.4.4`) + `[APK-CONFIRMED]` |
 | **BLE Transport Family** | Xiaomi-wear-style chunked protobuf (`ZH SDK Apricot`, `SEWear`) | `[HW-VERIFIED]` + `[APK-CONFIRMED]` |
 | **GATT Service UUID** | `16186f00-0000-1000-8000-00807f9b34fb` *(note `807f`, not SIG `805f`)* | `[HW-VERIFIED]` |
-| **Characteristics** | `6f01` (cmd reply notify), `6f02` (cmd write + band ACK notify), `6f03` (activity/sport notify), `6f04` (large file/OTA), `6f05` (aux write) | `[HW-VERIFIED]` (`6f01–6f03`) + `[APK-CONFIRMED]` (`6f04–6f05`) |
+| **Characteristics** | `6f01` (cmd reply notify), `6f02` (cmd write + band ACK notify), `6f03` (activity/sport `0x88`/`0x89` detail notify), `6f04` (large file/OTA), `6f05` (aux write) | `[HW-VERIFIED]` (`6f01–6f03`) + `[LOG-OBSERVED]` (`6f03` workout detail) + `[APK-CONFIRMED]` (`6f04–6f05`) |
 | **Security / Pairing** | No SMP bonding / no iOS PIN popup, no app-layer encryption. Cleartext GATT. Optional app bind token (`16–19`) exists in NoiseFit, but hardware accepts zero-auth commands immediately | `[HW-VERIFIED]` |
 | **Central Limit** | **One active BLE central at a time.** Force-stop NoiseFit first | `[HW-VERIFIED]` |
-| **Supported Metrics** | Steps/Distance/Calories (`0`), 30s HR + Resting HR (`2`), SpO2 (`4`), Skin Temp (`8`), Standing (`11`), Movement (`14`), GoMore Sleep & Stages (`15`), Naps (`16`), Health Score (`17`), Resp Rate (`19`), Auto Workouts (`20`), Body Battery (`21`), Stress (`22`), Band Battery (`23`), Sleep HRV (`27`), Live Stream (`164`/`165`), Pushed 1 Hz RRI Files (`4097`) | `[HW-VERIFIED]` |
+| **Supported Metrics & Modes** | Steps/Distance/Calories (`0`), 30s HR + Resting HR (`2`), SpO2 (`4`), Skin Temp (`8`), Standing (`11`), Movement (`14`), GoMore Sleep & Stages (`15`), Naps (`16`), Health Score (`17`), Resp Rate (`19`), Auto Workouts (`20`), Body Battery (`21`), Stress (`22`), Band Battery (`23`), Sleep HRV (`27`), Live Stream (`164`/`165`), Multi-Workout Mode (`355` Start/Pause/Resume/Stop → `363` 2 s stream + `6f03` `0x88`/`0x89` summary), Pushed 1 Hz RRI Files (`4097`) | `[HW-VERIFIED]` + `[LOG-OBSERVED]` |
 
 ---
 

@@ -8,9 +8,13 @@ import {
   companionCmd,
   decodePayload,
   decodeRri,
+  decodeSportDetail6f03,
   assembleFiles,
   parseNameTime,
   parseAdvertisingServiceData,
+  parseRingSportStatus,
+  parseSportIds,
+  parseWorkoutStream,
   summarizeHeartRate,
   encode,
   field,
@@ -27,6 +31,7 @@ import {
   hrvWindows,
   NoiseRepTransport,
   NoiseRepClient,
+  SPORT_TYPES,
   WRITE_CHAR_UUID,
   READ_CHAR_UUID,
   ACT_CHAR_UUID,
@@ -318,4 +323,143 @@ test('derived vitals & daily readiness scores match Python reference', () => {
   ];
   assert.equal(recovery(100, 51, null, hist), 97.8);
   assert.equal(recovery(90, 53, null, hist.slice(0, 3)), null);
+});
+
+test('multi-workout 355 commands, 363 live stream, 117/119 IDs, and 6f03 fixtures match byte-for-byte', async () => {
+  const wf = (name) => fx(`workout/${name}`);
+  const hexNoSpace = (b) => hex(b).replaceAll(' ', '');
+
+  // Exact SetRingSportStatus (355) Wire Encoding matches NoiseFit V2.4.9 captures
+  assert.equal(hexNoSpace(companionCmd.startWorkout(SPORT_TYPES.OUTSIDE_MOVE, 1796311788)), hexNoSpace(wf('355_cmd_start.bin')));
+  assert.equal(hexNoSpace(companionCmd.pauseWorkout(SPORT_TYPES.OUTSIDE_MOVE, 1796312109)), hexNoSpace(wf('355_cmd_pause.bin')));
+  assert.equal(hexNoSpace(companionCmd.resumeWorkout(SPORT_TYPES.OUTSIDE_MOVE, 1796312331)), hexNoSpace(wf('355_cmd_resume.bin')));
+  assert.equal(hexNoSpace(companionCmd.stopWorkout(SPORT_TYPES.OUTSIDE_MOVE, 1796312430)), hexNoSpace(wf('355_cmd_stop.bin')));
+  assert.equal(hexNoSpace(cmd.ringSportStatus()), '08e402');
+
+  // Multiple workout types encode cleanly into field 6 (startsport_type)
+  assert.notEqual(
+    hexNoSpace(companionCmd.startWorkout(SPORT_TYPES.INDOOR_RUN, 1796311788)),
+    hexNoSpace(companionCmd.startWorkout(SPORT_TYPES.STRENGTH_TRAINING, 1796311788)),
+  );
+
+  // Decode 355 band replies (start, pause, resume, stop)
+  const repStart = parseRingSportStatus(wf('355_reply_start.bin'));
+  assert.equal(repStart.is_sport_ing, true);
+  assert.equal(repStart.is_sport_no_sync, false);
+  assert.equal(repStart.duration_s, 0);
+
+  const repPause = parseRingSportStatus(wf('355_reply_pause.bin'));
+  assert.equal(repPause.is_sport_ing, true);
+  assert.equal(repPause.duration_s, 321);
+
+  const repStop = parseRingSportStatus(wf('355_reply_stop.bin'));
+  assert.equal(repStop.is_sport_no_sync, true);
+  assert.equal(repStop.is_sport_ing, false);
+  assert.equal(repStop.duration_s, 416);
+
+  // Decode RingWearSportData (363) live samples
+  const wEnd = parseWorkoutStream(wf('363_sample_end.bin'));
+  assert.equal(wEnd.heart_rate, 128);
+  assert.equal(wEnd.calories, 35);
+  assert.equal(wEnd.steps, 715);
+  assert.equal(wEnd.distance_m, 271);
+  assert.deepEqual(wEnd.hr_zones, [0, 0, 0, 94, 318]);
+
+  // Decode 117 sport IDs & verify 119 request builder matches byte-for-byte
+  const idsReply = decodePayload(wf('117_sport_ids_reply.bin'));
+  assert.equal(idsReply.kind, 'sport_ids');
+  assert.equal(idsReply.entries.length, 2);
+  assert.equal(idsReply.entries[0].record_kind, 'points');
+  assert.equal(idsReply.entries[1].record_kind, 'report');
+  assert.equal(hexNoSpace(cmd.requestSportIds(idsReply.raw)), hexNoSpace(wf('119_request_sport_ids.bin')));
+  assert.deepEqual(parseSportIds(idsReply.raw).map((e) => e.hex), ['ed8a116b160488', 'ed8a116b160489']);
+
+  // Decode 6f03 binary workout point trace (0x88) and summary report (0x89) + CRC32
+  const pts6f03 = decodeSportDetail6f03(wf('6f03_walk_points_0x88.bin'));
+  assert.equal(pts6f03.kind, 'points');
+  assert.equal(pts6f03.crc_valid, true);
+  assert.equal(pts6f03.segments.length, 2);
+  assert.equal(pts6f03.segments[0].count, 321);
+  assert.equal(pts6f03.segments[1].count, 95);
+
+  const rep6f03 = decodeSportDetail6f03(wf('6f03_walk_report_0x89.bin'));
+  assert.equal(rep6f03.kind, 'report');
+  assert.equal(rep6f03.crc_valid, true);
+  assert.equal(rep6f03.duration_s, 416);
+  assert.equal(rep6f03.distance_m, 271);
+  assert.equal(rep6f03.calories, 36);
+  assert.equal(rep6f03.steps, 719);
+  assert.equal(rep6f03.avg_hr, 112);
+  assert.equal(rep6f03.max_hr, 128);
+  assert.equal(rep6f03.min_hr, 101);
+  assert.equal(rep6f03.warm_up_s, 318);
+  assert.equal(rep6f03.fat_burn_s, 95);
+
+  // Full NoiseRepClient multi-workout flow: 355 START -> 363 live -> 355 PAUSE/RESUME/STOP -> 117/119/6f03 (no 121!)
+  const sentIds = [];
+  let onNotify = null;
+  let expected = 0;
+  let parts = [];
+  const pushFramed = (charUuid, payload) =>
+    setTimeout(() => {
+      onNotify?.(charUuid, Uint8Array.of(0, 0, 0, 0, 1, 0));
+      onNotify?.(charUuid, Uint8Array.of(1, 0, ...payload));
+    }, 1);
+
+  const mockAdapter = {
+    async connect(nCb) { onNotify = nCb; },
+    async disconnect() {},
+    isConnected: () => true,
+    getMaxWriteBytes: () => 244,
+    async writeCharacteristic(uuid, bytes) {
+      if (uuid !== WRITE_CHAR_UUID) return;
+      if (bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 0) {
+        expected = bytes[4] | (bytes[5] << 8);
+        parts = [];
+        setTimeout(() => onNotify?.(WRITE_CHAR_UUID, Uint8Array.of(0, 0, 1, 1)), 1);
+        return;
+      }
+      parts.push(bytes.slice(2));
+      if (parts.length < expected) return;
+      const full = Uint8Array.from(parts.flatMap((p) => [...p]));
+      setTimeout(() => onNotify?.(WRITE_CHAR_UUID, Uint8Array.of(0, 0, 1, 0)), 1);
+      const t = field(full, 1);
+      sentIds.push(t);
+
+      if (t === 355) {
+        const st = parseRingSportStatus(full)?.sport_status;
+        if (st === 1) {
+          pushFramed(READ_CHAR_UUID, wf('355_reply_start.bin'));
+          setTimeout(() => pushFramed(READ_CHAR_UUID, wf('363_sample_end.bin')), 8);
+        } else if (st === 2) pushFramed(READ_CHAR_UUID, wf('355_reply_pause.bin'));
+        else if (st === 3) pushFramed(READ_CHAR_UUID, wf('355_reply_resume.bin'));
+        else pushFramed(READ_CHAR_UUID, wf('355_reply_stop.bin'));
+      } else if (t === 117) {
+        pushFramed(READ_CHAR_UUID, wf('117_sport_ids_reply.bin'));
+      } else if (t === 119) {
+        pushFramed(ACT_CHAR_UUID, wf('6f03_walk_points_0x88.bin'));
+        setTimeout(() => pushFramed(ACT_CHAR_UUID, wf('6f03_walk_report_0x89.bin')), 6);
+      }
+    },
+  };
+
+  const liveWorkouts = [];
+  const wClient = new NoiseRepClient(mockAdapter, {
+    onWorkout: (s) => liveWorkouts.push(s),
+    pollIntervalMs: 60_000,
+  });
+  await wClient.connect();
+  const s1 = await wClient.startWorkout(SPORT_TYPES.OUTSIDE_MOVE, 1796311788);
+  assert.equal(s1.is_sport_ing, true);
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(liveWorkouts.length, 1);
+  assert.equal(liveWorkouts[0].heart_rate, 128);
+  await wClient.pauseWorkout(SPORT_TYPES.OUTSIDE_MOVE, 1796312109);
+  await wClient.resumeWorkout(SPORT_TYPES.OUTSIDE_MOVE, 1796312331);
+  const stopRes = await wClient.stopWorkout(SPORT_TYPES.OUTSIDE_MOVE, 1796312430, { fetchDetails: true });
+  assert.equal(stopRes.status.is_sport_no_sync, true);
+  assert.equal(stopRes.details.details.length, 2);
+  assert.equal(stopRes.details.details[1].calories, 36);
+  assert.ok(!sentIds.includes(121), 'read-only workout fetch must NEVER send 121 confirm');
+  await wClient.disconnect();
 });

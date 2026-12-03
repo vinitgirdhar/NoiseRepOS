@@ -21,7 +21,9 @@ Never include these commands in automated scans, background polls, or diagnostic
 - `24` (`DEVICE_RESTART`)
 - `26` (`DEVICE_SHUTDOWN`)
 - `23` / `28` (`UNBIND_REQUEST` / `CONFIRM`)
+- `115` (`CONFIRM_FITNESS_TYPE_ID`) / `121` (`CONFIRM_FITNESS_SPORT_ID_LIST`) — both mark records synced and allow the band to purge them! Never send `121` in a companion app if the user also syncs with NoiseFit.
 - `144` (`PREPARE_OTA`) / factory writes (`4098–4108`) / writes to `16186f04`
+- `355` (`SET_RING_SPORT_STATUS`) — explicit user workout start/pause/resume/stop actions **only** (never auto-trigger in background probes; read-only queries must use `356` `GET_RING_SPORT_STATUS`)
 - Any `SET_*` command (`49..781`) unless triggered intentionally by explicit user UI action
 
 ---

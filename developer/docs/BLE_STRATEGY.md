@@ -59,7 +59,7 @@ Base UUID suffix is **`0000-1000-8000-00807f9b34fb`** (`0x807F`, **not** the sta
 |---|---|---|---|
 | `16186f01-0000-1000-8000-00807f9b34fb` | **Command Reply / Events (Notify)** + App writes incoming-transfer ACKs back here | **YES (Mandatory)** | `[HW-VERIFIED]` |
 | `16186f02-0000-1000-8000-00807f9b34fb` | **Command Write** + Band sends transfer ACKs (`00 00 01 01/00/02`) as notifications here | **YES (Mandatory)** | `[HW-VERIFIED]` |
-| `16186f03-0000-1000-8000-00807f9b34fb` | **Activity / Workout Detail Notify** + App ACKs back here if chunked | **YES (Mandatory)** | `[HW-VERIFIED]` |
+| `16186f03-0000-1000-8000-00807f9b34fb` | **Activity / Workout Detail Notify** + App ACKs back here if chunked | **YES (Mandatory)** | `[LOG-OBSERVED]` |
 | `16186f04-0000-1000-8000-00807f9b34fb` | **Large File Upload (OTA / AGPS)** Write + piece-ACK Notify | Only during OTA | `[APK-CONFIRMED]` |
 | `16186f05-0000-1000-8000-00807f9b34fb` | Vendor auxiliary Write | No | `[APK-CONFIRMED]` |
 
@@ -108,7 +108,16 @@ Live `165` pushes arrive asynchronously on the exact same `16186f01` characteris
 
 ---
 
-## 5. Platform Notes for Developers Implementing Their Own Stack
+## 5. Multi-Workout Live Sensor Mode Strategy (`355` + `363`) (`[LOG-OBSERVED]`)
+
+If your app tracks live workouts (run, walk, strength, cycling, yoga, etc.) using the band as a real-time HR/cadence sensor:
+1. **Why workout mode (`355`) matters vs `164` passive live:** Starting `164 START` keeps the band in low-power normal PPG config (`cfg0`) with slower/intermittent updates. Sending **`355` (`SET_RING_SPORT_STATUS`, `SPORT_STATUS_START = 1`, `startsport_type = <SEInfoWearSportType>`)** switches the band PPG driver **`cfg0 → cfg3`** for continuous high-frequency optical HR tracking and streams **`363` (`RING_WEAR_SPORT_DATA`)** every **2 seconds** over `16186f01` (`hr`, `kcal`, `steps`, `distance`, `hr_zones`, `sport_timestamp`).
+2. **Lifecycle Controls:** Send `355` with `sport_status = 2` (`PAUSE`) to freeze active workout duration and quiet `363`, `3` (`RESUME`) to continue, and `4` (`END`) to switch **`cfg3 → cfg0`** cleanly.
+3. **Passive/Sidecar Rule (e.g., Tempo alongside NoiseFit):** Only send **`355` START/PAUSE/RESUME/END** (and optionally **`117` → `119` → `6f03`** to fetch the summary report). **Never send `121` (`CONFIRM_FITNESS_SPORT_ID_LIST`) or `115`** unless your app replaces NoiseFit completely!
+
+---
+
+## 6. Platform Notes for Developers Implementing Their Own Stack
 
 If a developer is building their own client from `docs/ALGORITHMS.md`:
 - **Android (`BluetoothGatt`):** Android defaults ATT MTU to `23` (20-byte writes!) unless you call `gatt.requestMtu(247)` after `STATE_CONNECTED`. Every `writeDescriptor` (CCCD) and `writeCharacteristic` **MUST** be strictly serialized via `onDescriptorWrite` / `onCharacteristicWrite` callbacks, and background persistence on Android 14+ requires a `connectedDevice` Foreground Service.

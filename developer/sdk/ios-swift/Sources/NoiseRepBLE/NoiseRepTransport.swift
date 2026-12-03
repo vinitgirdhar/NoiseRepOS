@@ -23,6 +23,7 @@ public actor NoiseRepTransport {
     private var sendWaiters: [CheckedContinuation<Void, Never>] = []
 
     public var idleHandler: (@Sendable (Data) -> Void)?
+    public var actHandler: (@Sendable (Data) -> Void)?
     public var onFrame: (@Sendable (_ dir: String, _ bytes: Data) -> Void)?
 
     public init(writer: @escaping WriteHandler, log: @escaping LogHandler = { _ in }) {
@@ -32,6 +33,10 @@ public actor NoiseRepTransport {
 
     public func setIdleHandler(_ handler: (@Sendable (Data) -> Void)?) {
         idleHandler = handler
+    }
+
+    public func setActHandler(_ handler: (@Sendable (Data) -> Void)?) {
+        actHandler = handler
     }
 
     public func setFrameHook(_ hook: (@Sendable (_ dir: String, _ bytes: Data) -> Void)?) {
@@ -81,6 +86,11 @@ public actor NoiseRepTransport {
             }
             Task { try? await writer(charUUID, NoiseRepProtocol.ackEnd) }
             onFrame?("rx", full)
+
+            if charUUID == NoiseRepUUIDs.actChar, let actHandler {
+                actHandler(full)
+                return
+            }
 
             if !waiters.isEmpty {
                 let waiter = waiters.removeFirst()

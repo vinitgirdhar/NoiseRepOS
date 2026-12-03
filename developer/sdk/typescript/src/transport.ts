@@ -1,6 +1,7 @@
 import {
   ACK_END,
   ACK_START,
+  ACT_CHAR_UUID,
   DEFAULT_CHUNK_PAYLOAD_BYTES,
   RECV_TIMEOUT_MS,
   WRITE_CHAR_UUID,
@@ -54,6 +55,7 @@ export class NoiseRepTransport {
 
   writeTimeoutMs = WRITE_TIMEOUT_MS;
   idleListener: ((msg: Uint8Array) => void) | null = null;
+  actListener: ((msg: Uint8Array) => void) | null = null;
   onFrame: ((dir: 'tx' | 'rx', bytes: Uint8Array) => void) | null = null;
 
   constructor(adapter: BleTransportAdapter, log: (msg: string) => void = () => {}) {
@@ -111,6 +113,11 @@ export class NoiseRepTransport {
 
       this.writeRaw(charUuid, ACK_END).catch((err) => this.log(`ack-end error: ${err}`));
       this.onFrame?.('rx', full);
+
+      if (charUuid.toLowerCase() === ACT_CHAR_UUID && this.actListener) {
+        this.actListener(full);
+        return;
+      }
 
       const waiter = this.waiters.shift();
       if (waiter) waiter(full);

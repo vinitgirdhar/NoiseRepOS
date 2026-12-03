@@ -1,0 +1,388 @@
+
+[LOG_ROTATED] reason=over_threshold dropped_synced_bytes=2153519 dropped_unsynced_bytes=0 kept_bytes=0
+
+LOG: 2026-Dec-03 21:35:59 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:35:59 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:00 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:00 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:00 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:01 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:01 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:01 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:02 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:02 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:02 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:03 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:03 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:03 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:04 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:04 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:04 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:05 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:05 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000000200>
+
+LOG: 2026-Dec-03 21:36:05 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:05 : [V2.4.9][Noise_REP_XXXX] Read01 Len=59,<0200a201300033002100140003000a000300000005000200000024001f00260020002a00720031002500ae004b001f008b00000000c00100c8012d>
+
+LOG: 2026-Dec-03 21:36:05 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:05 : [V2.4.9][Noise_REP_XXXX]: 设备主动上传基本数据 :<SEBasicData 0x158359340>: {
+    steps: 7597
+    calories: 2790
+    distance: 5440
+    heart_rate: 113
+    blood_oxygen: 98
+    device_battery_status {
+      capacity: 86
+      charge_status: NOT_CHARGING
+    }
+    sleep_duration: 0
+    pressure: 42
+    today_oura_calorie_data: 2791
+    today_sport_calorie_data: 925
+    steps_data: "\001\243\000\224\000:\000\n\000C\000\006\000\000\000\024\000\025\000\000\000\332\000\345\000\314\000\223\001\r\007\233\001Y\0019\002\026\001\014\000\300\010\206\000\000\000\000"
+    distance_data: "\001@\000p\000,\000\010\0003\000\005\000\000\000\017\000\020\000\000\000\246\000\256\000\233\000p\000\314\005\307\001\006\000\356\001\226\000\314\000\214\0051\000\000\000\000"
+    calorie_data: "\000\213\000x\000i\000S\000[\000S\000O\000V\000U\000N\000{\000t\000|\000y\000\203\000\321\000\212\000}\001\014\000\250\000v\000\310\000\000\000\000"
+    today_oura_calorie_hourly_data: "\000\214\001\003\001l\001\300\002\032\002n\002\274\003\022\003g\003\265\0040\004\245\005 \005\231\006\034\006\356\007w\007\364\t\000\t\250\n\037\n\347\000\000\000\000"
+    today_sport_calorie_hourly_data: "\0003\000!\000\024\000\003\000\n\000\003\000\000\000\005\000\002\000\000\000$\000\037\000&\000 \000*\000r\0001\000%\000\256\000K\000\037\000\213\000\000\000\000"
+    fully_charged_need_time: 0
+    remaining_battery_time: 45
+}
+
+LOG: 2026-Dec-03 21:36:05 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:05 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:06 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:06 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:06 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:07 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:07 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:07 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:08 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:08 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:08 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:09 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:09 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:09 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:10 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:10 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:10 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:11 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:11 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:11 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:12 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:12 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:12 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:13 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:13 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:13 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:14 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:14 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:14 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:15 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:15 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000000200>
+
+LOG: 2026-Dec-03 21:36:15 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:15 : [V2.4.9][Noise_REP_XXXX] Read01 Len=59,<0200a201300033002100140003000a000300000005000200000024001f00260020002a00720031002500ae004b001f008c00000000c00100c8012d>
+
+LOG: 2026-Dec-03 21:36:15 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:15 : [V2.4.9][Noise_REP_XXXX]: 设备主动上传基本数据 :<SEBasicData 0x158359340>: {
+    steps: 7615
+    calories: 2791
+    distance: 5454
+    heart_rate: 98
+    blood_oxygen: 98
+    device_battery_status {
+      capacity: 86
+      charge_status: NOT_CHARGING
+    }
+    sleep_duration: 0
+    pressure: 42
+    today_oura_calorie_data: 2791
+    today_sport_calorie_data: 926
+    steps_data: "\001\243\000\224\000:\000\n\000C\000\006\000\000\000\024\000\025\000\000\000\332\000\345\000\314\000\223\001\r\007\233\001Y\0019\002\026\001\014\000\300\010\230\000\000\000\000"
+    distance_data: "\001@\000p\000,\000\010\0003\000\005\000\000\000\017\000\020\000\000\000\246\000\256\000\233\000p\000\314\005\307\001\006\000\356\001\226\000\314\000\214\005?\000\000\000\000"
+    calorie_data: "\000\213\000x\000i\000S\000[\000S\000O\000V\000U\000N\000{\000t\000|\000y\000\203\000\321\000\212\000}\001\014\000\250\000v\000\311\000\000\000\000"
+    today_oura_calorie_hourly_data: "\000\214\001\003\001l\001\300\002\032\002n\002\274\003\022\003g\003\265\0040\004\245\005 \005\231\006\034\006\356\007w\007\364\t\000\t\250\n\037\n\347\000\000\000\000"
+    today_sport_calorie_hourly_data: "\0003\000!\000\024\000\003\000\n\000\003\000\000\000\005\000\002\000\000\000$\000\037\000&\000 \000*\000r\0001\000%\000\256\000K\000\037\000\214\000\000\000\000"
+    fully_charged_need_time: 0
+    remaining_battery_time: 45
+}
+
+LOG: 2026-Dec-03 21:36:15 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:15 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:16 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:16 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:16 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:17 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:17 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:17 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:18 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:18 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:18 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:19 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:19 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:19 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:20 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:20 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:20 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:21 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:21 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:21 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:22 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:22 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001e00>
+
+LOG: 2026-Dec-03 21:36:22 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:22 : [V2.4.9][Noise_REP_XXXX]:addCallbackOfFunctionId GetVibrationIntensity:232
+
+LOG: 2026-Dec-03 21:36:22 : [V2.4.9]-[ProtobufDataProcess getDataBySetType:target:callback:] wear:<SEWear 0x1583597a0>: {
+    id: 232
+}
+
+LOG: 2026-Dec-03 21:36:22 : [V2.4.9][Noise_REP_XXXX]:-[ProtobufSendManager setTypeOf:target:callback:]_block_invoke sendKey:GetVibrationIntensity:232 sendChannel:2
+
+LOG: 2026-Dec-03 21:36:22 : [V2.4.9][Noise_REP_XXXX] Write02 Len=6,<000000000100>
+
+LOG: 2026-Dec-03 21:36:22 : [V2.4.9][Noise_REP_XXXX]:addCallbackOfFunctionId GetDeviceInfo:32
+
+LOG: 2026-Dec-03 21:36:22 : [V2.4.9][Noise_REP_XXXX]:-[ProtobufSendManager queryTypeOf:target:callback:]_block_invoke sendKey:GetDeviceInfo:32 sendChannel:2
+
+LOG: 2026-Dec-03 21:36:22 : [V2.4.9][Noise_REP_XXXX]:addCallbackOfFunctionId GetDeviceInfo:32
+
+LOG: 2026-Dec-03 21:36:22 : [V2.4.9][Noise_REP_XXXX]:-[ProtobufSendManager queryTypeOf:target:callback:]_block_invoke sendKey:GetDeviceInfo:32 sendChannel:2
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Read02 Len=6,<000001010000>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Write02 Len=5,<010008e801>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Read02 Len=6,<000001000000>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000000100>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Read01 Len=9,<010008e8017a024802>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX]:移除指令后_protoSendList (
+    "<ProtoSendModel: 0x157ff5560>",
+    "<ProtoSendModel: 0x1570246c0>"
+)
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Write02 Len=6,<000000000100>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX]:获取震动等级  level:2
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX]: sendCallbackbyfunctionId: functionId:GetVibrationIntensity:232 wear:<SEWear 0x1574909a0>: {
+    id: 232
+    setting_menu {
+      vibration_intensity_mode: Level_3
+    }
+}
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Read02 Len=6,<000001010000>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Write02 Len=4,<01000820>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Read02 Len=6,<000001000000>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000000100>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Read01 Len=63,<0100082022390a370a05312e342e34120533343030331a1161613a62623a63633a78783a78783a7878220e52314e4e4e4e4e4e4e4e4e4e4e4e2a0408561002>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX]:移除指令后_protoSendList (
+    "<ProtoSendModel: 0x1570246c0>"
+)
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX] Write02 Len=6,<000000000100>
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX]:设备基本信息 result :<SEDeviceInfo 0x158e26e80>: {
+    firmware_version: "1.4.4"
+    equipment_number: "34003"
+    mac: "aa:bb:cc:xx:xx:xx"
+    serial_number: "R1NNNNNNNNNNNN"
+    device_battery_status {
+      capacity: 86
+      charge_status: NOT_CHARGING
+    }
+}
+
+LOG: 2026-Dec-03 21:36:23 : [V2.4.9][Noise_REP_XXXX]: sendCallbackbyfunctionId: functionId:GetDeviceInfo:32 wear:<SEWear 0x157490540>: {
+    id: 32
+    device {
+      device_info {
+        firmware_version: "1.4.4"
+        equipment_number: "34003"
+        mac: "aa:bb:cc:xx:xx:xx"
+        serial_number: "R1NNNNNNNNNNNN"
+        device_battery_status {
+          capacity: 86
+          charge_status: NOT_CHARGING
+        }
+      }
+    }
+}
+
+LOG: 2026-Dec-03 21:36:24 : [V2.4.9][Noise_REP_XXXX] Read02 Len=6,<000001010000>
+
+LOG: 2026-Dec-03 21:36:24 : [V2.4.9][Noise_REP_XXXX] Write02 Len=4,<01000820>
+
+LOG: 2026-Dec-03 21:36:24 : [V2.4.9][Noise_REP_XXXX] Read02 Len=6,<000001000000>
+
+LOG: 2026-Dec-03 21:36:24 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000000100>
+
+LOG: 2026-Dec-03 21:36:24 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:24 : [V2.4.9][Noise_REP_XXXX] Read01 Len=63,<0100082022390a370a05312e342e34120533343030331a1161613a62623a63633a78783a78783a7878220e52314e4e4e4e4e4e4e4e4e4e4e4e2a0408561002>
+
+LOG: 2026-Dec-03 21:36:24 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:24 : [V2.4.9][Noise_REP_XXXX]:移除指令后_protoSendList (
+)
+
+LOG: 2026-Dec-03 21:36:24 : [V2.4.9][Noise_REP_XXXX]:removeFirstCommond 停止定时器 errorCode:0
+
+LOG: 2026-Dec-03 21:36:24 : [V2.4.9]大数据发送暂停2 _delay = NO
+
+LOG: 2026-Dec-03 21:36:24 : [V2.4.9][Noise_REP_XXXX]:设备基本信息 result :<SEDeviceInfo 0x158e27c00>: {
+    firmware_version: "1.4.4"
+    equipment_number: "34003"
+    mac: "aa:bb:cc:xx:xx:xx"
+    serial_number: "R1NNNNNNNNNNNN"
+    device_battery_status {
+      capacity: 86
+      charge_status: NOT_CHARGING
+    }
+}
+
+LOG: 2026-Dec-03 21:36:24 : [V2.4.9][Noise_REP_XXXX]: sendCallbackbyfunctionId: functionId:GetDeviceInfo:32 wear:<SEWear 0x1574915e0>: {
+    id: 32
+    device {
+      device_info {
+        firmware_version: "1.4.4"
+        equipment_number: "34003"
+        mac: "aa:bb:cc:xx:xx:xx"
+        serial_number: "R1NNNNNNNNNNNN"
+        device_battery_status {
+          capacity: 86
+          charge_status: NOT_CHARGING
+        }
+      }
+    }
+}
+
+LOG: 2026-Dec-03 21:36:25 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000000200>
+
+LOG: 2026-Dec-03 21:36:25 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:25 : [V2.4.9][Noise_REP_XXXX] Read01 Len=59,<0200a201300033002100140003000a000300000005000200000024001f00260020002a00720031002500ae004b001f008c00000000c00100c8012d>
+
+LOG: 2026-Dec-03 21:36:25 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>
+
+LOG: 2026-Dec-03 21:36:25 : [V2.4.9][Noise_REP_XXXX]: 设备主动上传基本数据 :<SEBasicData 0x157493020>: {
+    steps: 7630
+    calories: 2792
+    distance: 5465
+    heart_rate: 101
+    blood_oxygen: 98
+    device_battery_status {
+      capacity: 86
+      charge_status: NOT_CHARGING
+    }
+    sleep_duration: 0
+    pressure: 42
+    today_oura_calorie_data: 2792
+    today_sport_calorie_data: 926
+    steps_data: "\001\243\000\224\000:\000\n\000C\000\006\000\000\000\024\000\025\000\000\000\332\000\345\000\314\000\223\001\r\007\233\001Y\0019\002\026\001\014\000\300\010\247\000\000\000\000"
+    distance_data: "\001@\000p\000,\000\010\0003\000\005\000\000\000\017\000\020\000\000\000\246\000\256\000\233\000p\000\314\005\307\001\006\000\356\001\226\000\314\000\214\005J\000\000\000\000"
+    calorie_data: "\000\213\000x\000i\000S\000[\000S\000O\000V\000U\000N\000{\000t\000|\000y\000\203\000\321\000\212\000}\001\014\000\250\000v\000\312\000\000\000\000"
+    today_oura_calorie_hourly_data: "\000\214\001\003\001l\001\300\002\032\002n\002\274\003\022\003g\003\265\0040\004\245\005 \005\231\006\034\006\356\007w\007\364\t\000\t\250\n\037\n\350\000\000\000\000"
+    today_sport_calorie_hourly_data: "\0003\000!\000\024\000\003\000\n\000\003\000\000\000\005\000\002\000\000\000$\000\037\000&\000 \000*\000r\0001\000%\000\256\000K\000\037\000\214\000\000\000\000"
+    fully_charged_need_time: 0
+    remaining_battery_time: 45
+}
+
+LOG: 2026-Dec-03 21:36:26 : [V2.4.9][Noise_REP_XXXX] Read01 Len=6,<000000001300>
+
+LOG: 2026-Dec-03 21:36:26 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000101>
+
+LOG: 2026-Dec-03 21:36:27 : [V2.4.9][Noise_REP_XXXX] Write01 Len=4,<00000100>

@@ -1,4 +1,4 @@
-import { CMD } from './constants.ts';
+import { CMD, SPORT_STATUS, type SportStatusCode, type SportTypeId } from './constants.ts';
 import { encode, encodeFloat32, zigzagEncode32 } from './protobuf.ts';
 
 export interface BandDateInput {
@@ -68,6 +68,13 @@ export const cmd = {
 
   ctl117: (): Uint8Array => encode([[1, CMD.GET_FITNESS_SPORT_ID_LIST]]),
 
+  /** Non-destructively request detailed 6f03 records for packed 7-byte `sport_ids` from `117`. */
+  requestSportIds: (sportIds: Uint8Array): Uint8Array =>
+    encode([
+      [1, CMD.REQUEST_FITNESS_SPORT_ID_LIST],
+      [9, encode([[3, sportIds]])],
+    ]),
+
   ctl123: (): Uint8Array =>
     encode([
       [1, CMD.FITNESS_DATA_RECEPTION_STATUS],
@@ -85,6 +92,9 @@ export const cmd = {
       [1, CMD.PHONE_SEND_BASIC_DATA_REPORT],
       [12, encode([[3, 1]])],
     ]),
+
+  /** Read-only query of active/un-synced workout status (`356 GET_RING_SPORT_STATUS`). */
+  ringSportStatus: (): Uint8Array => encode([[1, CMD.GET_RING_SPORT_STATUS]]),
 
   wearQuery: (): Uint8Array => encode([[1, CMD.GET_RING_WEAR_STATUS]]),
 
@@ -172,4 +182,52 @@ export const companionCmd = {
   /** Destructively confirm delivery of one historical `(date, metricId)` record. */
   confirmFitnessRecord: (date: BandDateInput, metricId: number): Uint8Array =>
     cmd.series(CMD.CONFIRM_FITNESS_TYPE_ID, date, metricId),
+
+  /**
+   * Start, pause, resume, or stop a workout on the band (`355 SET_RING_SPORT_STATUS`).
+   * Triggers high-frequency PPG mode (`cfg0 -> cfg3`) and `363` live stream when started.
+   */
+  workoutControl: (opts: {
+    status: SportStatusCode;
+    sportType: SportTypeId;
+    timestampSec?: number;
+  }): Uint8Array => {
+    const ts = Math.floor(opts.timestampSec ?? Date.now() / 1000);
+    const param = encode([
+      [1, 0],
+      [2, 0],
+      [3, 0],
+      [4, opts.status],
+      [5, 0],
+      [6, opts.sportType],
+      [7, ts],
+      [8, 0],
+    ]);
+    return encode([
+      [1, CMD.SET_RING_SPORT_STATUS],
+      [8, encode([[10, param]])],
+    ]);
+  },
+
+  startWorkout: (sportType: SportTypeId, timestampSec?: number): Uint8Array =>
+    companionCmd.workoutControl({ status: SPORT_STATUS.START, sportType, timestampSec }),
+
+  pauseWorkout: (sportType: SportTypeId, timestampSec?: number): Uint8Array =>
+    companionCmd.workoutControl({ status: SPORT_STATUS.PAUSE, sportType, timestampSec }),
+
+  resumeWorkout: (sportType: SportTypeId, timestampSec?: number): Uint8Array =>
+    companionCmd.workoutControl({ status: SPORT_STATUS.RESUME, sportType, timestampSec }),
+
+  stopWorkout: (sportType: SportTypeId, timestampSec?: number): Uint8Array =>
+    companionCmd.workoutControl({ status: SPORT_STATUS.END, sportType, timestampSec }),
+
+  /**
+   * Destructively confirm delivery of synced workout `sport_ids` (`121`).
+   * CAUTION: Band clears these workouts once confirmed — omit if coexisting with NoiseFit.
+   */
+  confirmSportIds: (sportIds: Uint8Array): Uint8Array =>
+    encode([
+      [1, CMD.CONFIRM_FITNESS_SPORT_ID_LIST],
+      [9, encode([[3, sportIds]])],
+    ]),
 };

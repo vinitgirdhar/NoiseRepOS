@@ -3,8 +3,11 @@ import {
   CMD,
   METRICS,
   SLEEP_STAGE_MAP,
+  SPORT_END_REASON_MAP,
+  SPORT_START_ERROR_MAP,
   WORKOUT_KIND_MAP,
   WORKOUT_LEVEL_MAP,
+  WORKOUT_STREAM_LEVEL_MAP,
 } from './constants.ts';
 import { field, fieldAll, hex, isBytes, parse, sub } from './protobuf.ts';
 
@@ -108,12 +111,105 @@ export interface UnknownReply {
   type: number;
 }
 
+export interface RingSportStatusData {
+  kind: 'sport_status';
+  type: number;
+  is_sport_no_sync: boolean;
+  is_sport_ing: boolean;
+  end_status: number;
+  end_reason: string;
+  sport_status: number;
+  start_status: number;
+  start_error: string;
+  sport_type: number;
+  start_timestamp: number;
+  duration_s: number;
+}
+
+export interface LiveWorkoutSample {
+  kind: 'workout_live';
+  type: number;
+  at: number;
+  heart_rate: number;
+  calories: number;
+  steps: number | null;
+  distance_m: number | null;
+  sport_timestamp: number | null;
+  sport_level: 'inactive' | 'low' | 'medium' | 'high';
+  sport_level_code: number;
+  hr_zones: [number, number, number, number, number];
+}
+
+export interface SportIdEntry {
+  timestamp: number;
+  timezone_quarter_hours: number;
+  version: number;
+  flags: number;
+  record_kind: 'points' | 'report' | 'unknown';
+  hex: string;
+}
+
+export interface SportIdsReply {
+  kind: 'sport_ids';
+  type: number;
+  raw: Uint8Array;
+  entries: SportIdEntry[];
+}
+
+export interface WorkoutPointSegment {
+  start_timestamp: number;
+  count: number;
+  hr_samples: number[];
+  raw_tuples: Array<[number, number, number]>;
+}
+
+export interface SportDetailPoints6f03 {
+  kind: 'points';
+  id_hex: string;
+  timestamp: number;
+  timezone_quarter_hours: number;
+  version: number;
+  flags: number;
+  crc_valid: boolean | null;
+  segments: WorkoutPointSegment[];
+}
+
+export interface SportDetailReport6f03 {
+  kind: 'report';
+  id_hex: string;
+  timestamp: number;
+  timezone_quarter_hours: number;
+  version: number;
+  flags: number;
+  crc_valid: boolean | null;
+  start_timestamp: number;
+  end_timestamp: number;
+  duration_s: number;
+  distance_m: number;
+  calories: number;
+  steps: number;
+  avg_hr: number;
+  max_hr: number;
+  min_hr: number;
+  avg_cadence: number;
+  max_cadence: number;
+  fat_burn_s: number;
+  warm_up_s: number;
+  slowest_pace: number;
+  avg_pace: number;
+}
+
+export type SportDetail6f03 = SportDetailPoints6f03 | SportDetailReport6f03;
+
 export type DecodedPayload =
   | StatusReply
   | DeviceInfo
   | DataIndexReply
   | FitnessRecord
   | FileChunkReply
+  | RingSportStatusData
+  | LiveWorkoutSample
+  | SportIdsReply
   | UnknownReply;
 
 export interface AssembledFile {
@@ -384,6 +480,27 @@ export function decodePayload(payload: Uint8Array): DecodedPayload {
     };
   }
 
+  if (type === CMD.SET_RING_SPORT_STATUS || type === CMD.GET_RING_SPORT_STATUS) {
+    const st = parseRingSportStatus(payload);
+    if (st) return st;
+  }
+
+  if (type === CMD.RING_WEAR_SPORT_DATA || type === CMD.WEAR_SPORT_DATA) {
+    const ws = parseWorkoutStream(payload);
+    if (ws) return ws;
+  }
+
+  if (
+    type === CMD.GET_FITNESS_SPORT_ID_LIST ||
+    type === CMD.REQUEST_FITNESS_SPORT_ID_LIST ||
+    type === CMD.CONFIRM_FITNESS_SPORT_ID_LIST
+  ) {
+    const f9 = sub(payload, 9);
+    const rawIds = f9 ? field(f9, 3) : undefined;
+    const raw = isBytes(rawIds) ? rawIds : new Uint8Array();
+    return { kind: 'sport_ids', type, raw, entries: parseSportIds(raw) };
+  }
+
   return { kind: 'unknown', type };
 }
 
@@ -474,6 +591,194 @@ export function parseWearStatus(payload: Uint8Array): boolean | null {
   if (!mf) return null;
   const raw = field(mf, 12);
   return typeof raw === 'number' ? raw !== 0 : null;
+}
+
+/** Decode `355` (`SET_RING_SPORT_STATUS`) or `356` (`GET_RING_SPORT_STATUS`) reply (`f8->f10`). */
+export function parseRingSportStatus(payload: Uint8Array): RingSportStatusData | null {
+  const type = Number(field(payload, 1, 0));
+  if (type !== CMD.SET_RING_SPORT_STATUS && type !== CMD.GET_RING_SPORT_STATUS) return null;
+  const d = sub(payload, 8, 10);
+  if (!d) return null;
+  const endStatus = Number(field(d, 3, 0));
+  const startStatus = Number(field(d, 5, 0));
+  return {
+    kind: 'sport_status',
+    type,
+    is_sport_no_sync: Number(field(d, 1, 0)) !== 0,
+    is_sport_ing: Number(field(d, 2, 0)) !== 0,
+    end_status: endStatus,
+    end_reason: SPORT_END_REASON_MAP[endStatus] ?? `unknown_${endStatus}`,
+    sport_status: Number(field(d, 4, 0)),
+    start_status: startStatus,
+    start_error: SPORT_START_ERROR_MAP[startStatus] ?? `unknown_${startStatus}`,
+    sport_type: Number(field(d, 6, 0)),
+    start_timestamp: Number(field(d, 7, 0)),
+    duration_s: Number(field(d, 8, 0)),
+  };
+}
+
+/** Decode live workout push `363` (`RING_WEAR_SPORT_DATA`) or `99` (`WEAR_SPORT_DATA`, `f8->f5`). */
+export function parseWorkoutStream(payload: Uint8Array): LiveWorkoutSample | null {
+  const type = Number(field(payload, 1, 0));
+  if (type !== CMD.RING_WEAR_SPORT_DATA && type !== CMD.WEAR_SPORT_DATA) return null;
+  const d = sub(payload, 8, 5);
+  if (!d) return null;
+  const levelCode = Number(field(d, 6, 0));
+  const opt = (fno: number): number | null => {
+    const v = field(d, fno);
+    return typeof v === 'number' ? v : null;
+  };
+  return {
+    kind: 'workout_live',
+    type,
+    at: Date.now(),
+    heart_rate: Number(field(d, 1, 0)),
+    calories: Number(field(d, 2, 0)),
+    steps: opt(3),
+    distance_m: opt(4),
+    sport_timestamp: opt(5),
+    sport_level: WORKOUT_STREAM_LEVEL_MAP[levelCode] ?? 'inactive',
+    sport_level_code: levelCode,
+    hr_zones: [
+      Number(field(d, 7, 0)),
+      Number(field(d, 8, 0)),
+      Number(field(d, 9, 0)),
+      Number(field(d, 10, 0)),
+      Number(field(d, 11, 0)),
+    ],
+  };
+}
+
+/** Parse concatenated 7-byte sport IDs returned in `117` (`SEFitness.sport_ids`, `f9->f3`). */
+export function parseSportIds(raw: Uint8Array): SportIdEntry[] {
+  const entries: SportIdEntry[] = [];
+  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  for (let off = 0; off + 7 <= raw.length; off += 7) {
+    const timestamp = dv.getUint32(off, true);
+    const tz = dv.getInt8(off + 4);
+    const version = raw[off + 5];
+    const flags = raw[off + 6];
+    const low = flags & 0x0f;
+    const record_kind = low === 0x08 ? 'points' : low === 0x09 ? 'report' : 'unknown';
+    entries.push({
+      timestamp,
+      timezone_quarter_hours: tz,
+      version,
+      flags,
+      record_kind,
+      hex: hex(raw.subarray(off, off + 7)).replaceAll(' ', ''),
+    });
+  }
+  return entries;
+}
+
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+export function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/**
+ * Decode non-protobuf binary workout payload received on `16186f03` after `119`.
+ * Accepts either raw transport-reassembled bytes (prefixed with `[totalBlocks u16, blockIdx u16]`)
+ * or direct record bytes starting with the 7-byte sport ID.
+ */
+export function decodeSportDetail6f03(payload: Uint8Array): SportDetail6f03 | null {
+  if (payload.length < 18) return null;
+  let rec = payload;
+  if (payload.length >= 22) {
+    const dv0 = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+    const totalBlocks = dv0.getUint16(0, true);
+    const blockIdx = dv0.getUint16(2, true);
+    const maybeLow = payload[10] & 0x0f;
+    if (totalBlocks >= 1 && blockIdx >= 1 && blockIdx <= totalBlocks && (maybeLow === 0x08 || maybeLow === 0x09)) {
+      rec = payload.subarray(4);
+    }
+  }
+  if (rec.length < 18) return null;
+  const dv = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
+  const timestamp = dv.getUint32(0, true);
+  const timezone_quarter_hours = dv.getInt8(4);
+  const version = rec[5];
+  const flags = rec[6];
+  const id_hex = hex(rec.subarray(0, 7)).replaceAll(' ', '');
+  const expectedCrc = dv.getUint32(rec.length - 4, true);
+  const crc_valid = crc32(rec.subarray(0, rec.length - 4)) === expectedCrc;
+  const low = flags & 0x0f;
+
+  if (low === 0x09 && rec.length >= 121) {
+    return {
+      kind: 'report',
+      id_hex,
+      timestamp,
+      timezone_quarter_hours,
+      version,
+      flags,
+      crc_valid,
+      start_timestamp: dv.getUint32(13, true),
+      end_timestamp: dv.getUint32(17, true),
+      duration_s: dv.getUint32(21, true),
+      distance_m: dv.getUint32(25, true),
+      calories: dv.getUint32(29, true),
+      slowest_pace: dv.getUint32(35, true),
+      steps: dv.getUint32(43, true),
+      max_cadence: dv.getUint16(47, true),
+      avg_hr: rec[49],
+      max_hr: rec[50],
+      min_hr: rec[51],
+      fat_burn_s: dv.getUint32(92, true),
+      warm_up_s: dv.getUint32(96, true),
+      avg_pace: dv.getUint32(100, true),
+      avg_cadence: dv.getUint32(108, true),
+    };
+  }
+
+  if (low === 0x08 && rec.length >= 22) {
+    const bodyEnd = rec.length - 4;
+    let pos = 10; // [7B id][3B flags]
+    const segments: WorkoutPointSegment[] = [];
+    while (pos + 8 <= bodyEnd) {
+      const count = dv.getUint32(pos, true);
+      const segTs = dv.getUint32(pos + 4, true);
+      pos += 8;
+      if (count === 0 || pos + count * 3 > bodyEnd) break;
+      const hr_samples: number[] = [];
+      const raw_tuples: Array<[number, number, number]> = [];
+      for (let i = 0; i < count; i++) {
+        const b0 = rec[pos];
+        const b1 = rec[pos + 1];
+        const b2 = rec[pos + 2];
+        pos += 3;
+        hr_samples.push(b2);
+        raw_tuples.push([b0, b1, b2]);
+      }
+      segments.push({ start_timestamp: segTs, count, hr_samples, raw_tuples });
+    }
+    return {
+      kind: 'points',
+      id_hex,
+      timestamp,
+      timezone_quarter_hours,
+      version,
+      flags,
+      crc_valid,
+      segments,
+    };
+  }
+
+  return null;
 }
 
 /** Clean HR summary excluding `0` and `255` sentinel values before calculating max/min/avg. */

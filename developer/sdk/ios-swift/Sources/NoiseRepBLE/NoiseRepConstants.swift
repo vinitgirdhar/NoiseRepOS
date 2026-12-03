@@ -50,15 +50,86 @@ public enum NoiseRepCommandID: UInt32 {
     case getDeviceBatteryStatus = 33
     case setSystemTime = 48
     case setUserProfile = 68
+    case phoneSportData = 98
+    case wearSportData = 99
     case getFitnessTypeIdList = 112
     case requestFitnessTypeId = 113
     case confirmFitnessTypeId = 115
     case getFitnessSportIdList = 117
+    case requestFitnessSportIdList = 119
+    case confirmFitnessSportIdList = 121
     case fitnessDataReceptionStatus = 123
     case phoneSendBasicDataReport = 164
     case reportBasicData = 165
+    case setRingSportStatus = 355
+    case getRingSportStatus = 356
+    case ringWearSportData = 363
     case getRingWearStatus = 420
     case fileInfoUpdate = 4097
+}
+
+public enum NoiseRepSportStatus: UInt32, Sendable {
+    case none = 0
+    case start = 1
+    case pause = 2
+    case resume = 3
+    case end = 4
+}
+
+/// Multi-workout `startsport_type` identifiers from `Sporting.proto` (`SEInfoWearSportType`).
+public enum NoiseRepSportType: UInt32, Sendable {
+    case none = 0
+    case outsideRun = 1
+    /// Outdoor Walk (wire-verified `startsport_type = 2` in NoiseFit V2.4.9 capture).
+    case outsideWalk = 2
+    case indoorRun = 3
+    case climb = 4
+    case crossCountry = 5
+    case outsideCycle = 6
+    case indoorCycle = 7
+    case freeSport = 8
+    case basketball = 9
+    case football = 10
+    case tableTennis = 11
+    case badminton = 12
+    case outsideHiking = 13
+    case indoorSwimming = 21
+    case openWater = 22
+    case coreTraining = 23
+    case mixedAerobic = 24
+    case strengthTraining = 25
+    case stretching = 26
+    case climbingMachine = 27
+    case pilates = 28
+    case flexibilityTraining = 29
+    case indoorFitness = 30
+    case stepper = 31
+    case gymnastics = 33
+    case elliptical = 34
+    case yoga = 35
+    case cricket = 39
+    case dance = 52
+    case boxing = 56
+    case hiit = 64
+    case indoorRunning = 66
+    case crossfit = 84
+    case aerobics = 85
+    case functionalTraining = 94
+    case tennis = 105
+    case rowingMachine = 121
+    case ropeSkipping = 122
+    case indoorWalking = 135
+    case treadmill = 151
+    case indoorRunningRing = 206
+    case outdoorRunningRing = 207
+    case outdoorWalkingRing = 208
+    case indoorCyclingRing = 209
+    case outdoorCyclingRing = 210
+    case badmintonRing = 211
+    case tennisRing = 212
+    case soccerRing = 213
+    case cricketRing = 214
+    case yogaRing = 215
 }
 
 public enum NoiseRepMetricMeta {
@@ -106,6 +177,9 @@ public enum NoiseRepMetricMeta {
     public static let sleepStages: [Int: String] = [0: "awake", 1: "light", 2: "deep", 3: "rem"]
     public static let workoutKinds: [Int: String] = [0: "activity", 1: "walk", 2: "run"]
     public static let workoutLevels: [Int: String] = [0: "low", 1: "medium", 2: "high"]
+    public static let workoutStreamLevels: [Int: String] = [0: "inactive", 1: "low", 2: "medium", 3: "high"]
+    public static let sportStartErrors: [Int: String] = [0: "none", 1: "low_power", 2: "unwear", 3: "charging", 4: "sporting"]
+    public static let sportEndReasons: [Int: String] = [0: "none", 1: "low_power", 2: "timeout", 3: "memover", 4: "charge"]
 }
 
 public struct NoiseRepAdvertisingMeta: Sendable {

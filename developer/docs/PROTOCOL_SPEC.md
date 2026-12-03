@@ -1,6 +1,6 @@
 # Noise REP Band — Wire Protocol Specification (`SEWear`)
 
-Exact byte-level specification for the **Noise REP Band (R1, fw `1.4.4`)** BLE protocol, covering chunk framing, ACK codes, protobuf wire rules, command envelopes, daily/continuous metric binary layouts, live telemetry, and pushed `4097` RRI files.
+Exact byte-level specification for the **Noise REP Band (R1, fw `1.4.4`)** BLE protocol, covering chunk framing, ACK codes, protobuf wire rules, command envelopes, daily/continuous metric binary layouts, live telemetry, live multi-workout control & streaming (`355` / `363` / `6f03`), and pushed `4097` RRI files.
 
 ---
 
@@ -86,9 +86,12 @@ All commands write to `16186f02` and receive replies on `16186f01` unless noted.
 | `112` | `GET_FITNESS_TYPE_ID_LIST` | `08 70 4a 03 e8 01 03` (`f9.f29 = 3` foreground; `131` bg) | `f9->f2->repeated f1`: `{f1: SETime, f2: metric_id}` |
 | `113` | `REQUEST_FITNESS_TYPE_ID` | `08 71 4a 13 0a 11 0a 0d 08 <Y> 10 <M> 18 <D> 20 <h> 28 <m> 30 <s> 10 <metric>` | `SEFitness{oneof body}` OR `f100: status` if empty |
 | `115` | `CONFIRM_FITNESS_TYPE_ID` *(destructive!)* | Same payload as `113` with `id = 115` | `f100: 0` (**band may delete confirmed record!**) |
-| `117` | `GET_FITNESS_SPORT_ID_LIST` | `08 75` | `f9->f3` sport IDs + triggers band to push **`4097` files** |
+| `117` | `GET_FITNESS_SPORT_ID_LIST` | `08 75` | `f9->f3` packed 7-byte sport IDs + triggers band to push **`4097` files** |
+| `119` | `REQUEST_FITNESS_SPORT_ID_LIST` | `08 77 4a <len> 1a <len> <7B ids...>` | Requests recorded workout point (`0x88`) & report (`0x89`) payloads over **`16186f03`** `[LOG-OBSERVED]` |
+| `121` | `CONFIRM_FITNESS_SPORT_ID_LIST` *(destructive!)* | `08 79 4a <len> 1a <len> <7B ids...>` | Marks synced sport IDs delivered and clears them from band queue `[LOG-OBSERVED]` |
 | `123` | `FITNESS_DATA_RECEPTION_STATUS` | `08 7b 4a 03 e0 01 01` (`f9.f28 = 1`) | Status `0` (also used with `117` to trigger pushed files; NoiseFit calls this before/as "clear sync data" `[APK-CONFIRMED]`) |
 | `164` | `PHONE_SEND_BASIC_DATA_REPORT` | START: `08 a4 01 62 02 18 00` / STOP: `08 a4 01 62 02 18 01` | Immediate + continuous **`165`** `SEBasicData` pushes |
+| `355` | `SET_RING_SPORT_STATUS` | `08 e3 02 42 <len> 52 <len> ...` (`f8.f10 SERingSportStatusData`) | Start / Pause / Resume / Stop workout mode on band (`cfg0 <-> cfg3`), replies `355` (`f8.f10`) & triggers `363` pushes `[LOG-OBSERVED]` |
 | `420` | `GET_RING_WEAR_STATUS` | `08 a4 03` (`SEWear{id: 420}`) | `f12.f12` (varint): `0` = off wrist / charging, non-zero = worn |
 | `4097` | `FILE_INFO_UPDATE` *(band → app push)* | Unsolicited push after `123`/`117` | `f16->f1`: `{f1: name, f2: data bytes, f3: flag (0/1/2)}` |
 
@@ -124,8 +127,31 @@ All commands write to `16186f02` and receive replies on `16186f01` unless noted.
 | `68` | `SET_USER_PROFILE` | `f6.f5 = SEUserProfile{height, weight, birth, age, sex, goals...}` | Feeds GoMore firmware algorithms |
 | `73` | `SET_GOMORE_AUTO_ACTIVE_SPORT_CONFIG` | `f6.f8` | Enable/disable auto-detected workouts |
 | `753/756/763` | Alert monitors (SpO2/HRV/HR) | `f15.f50` / `f15.f51` / `f15.f53` | Band health alerts |
-| `99 / 363` | `WEAR_SPORT_DATA` / `RING_WEAR_SPORT_DATA` | `f8.f5` (`SEWearSportData`) | Pushed live while workout active on band |
+| `98` | `PHONE_SPORT_DATA` *(optional outdoor GPS)* | `f8.f4` (`SEPhoneSportData`) | Phone → Band GPS feed; band replies `08 62 a0 06 00` (`error_code = 0`) `[LOG-OBSERVED]` |
+| `99 / 363` | `WEAR_SPORT_DATA` / `RING_WEAR_SPORT_DATA` | `f8.f5` (`SEWearSportData`) | Pushed every **~2 s** on `6f01` while workout active (`355`) `[LOG-OBSERVED]` |
 | `4109` | `PHONE_REQUEST_FILE_INFO_UPDATE` | `08 8d 20` | Requests named file (`4097` response) |
+
+### 3.4 Multi-Workout Live Tracking Protocol (`355` / `356` / `363` / `117`–`121` / `6f03`) `[LOG-OBSERVED]`
+
+Verified byte-for-byte against official NoiseFit `V2.4.9` BLE captures (`tests/fixtures/workout/`):
+
+1. **Workout Control (`355` `SET_RING_SPORT_STATUS`, `Write02` → `Read01`):**
+   - Message path: `SEWear { id: 355 (f1), sporting (f8): { ring_Sport_Param_Data (f10): SERingSportStatusData } }` (`developer/proto/Sporting.proto`):
+     - `f1` `is_sport_no_sync` (`bool`: `false` on requests; `true` on `STOP` reply once un-synced workout exists)
+     - `f2` `is_sport_ing` (`bool`: `false` on requests; `true` on active/paused replies, `false` after `STOP`)
+     - `f3` `sport_end_status` (`uint32`: `0=NONE, 1=LOW_POWER, 2=TIMEOUT, 3=MEMOVER, 4=CHARGE`)
+     - `f4` `sport_status` (`uint32`: **`1=START, 2=PAUSE, 3=RESUME, 4=END`**)
+     - `f5` `sport_start_status` (`uint32`: `0=NONE, 1=LOW_POWER, 2=UNWEAR, 3=CHARGING, 4=SPORTING`)
+     - `f6` `startsport_type` (`uint32`: **`SEInfoWearSportType`** from `Sporting.proto`, e.g., `1=OUTSIDE_RUN`, `2=OUTSIDE_MOVE` *[Outdoor Walk, verified on wire]*, `3=INDOOR_RUN`, `6=OUTSIDE_CYCLE`, `7=INDOOR_CYCLE`, `8=FREE_SPORT`, `25=STRENGTH_TRAINING`, `35=YOGA`, `64=HIIT`, `84=CROSSFIT`, `121=ROWING_MACHINE_L`, `135=INDOOR_WALKING`)
+     - `f7` `startsport_curtime` (`uint32`: Unix epoch seconds; reply echoes original session start epoch)
+     - `f8` `startsport_duration` (`uint32`: `0` on requests; reply returns accumulated **active** seconds, frozen while paused)
+   - Firmware action: On `START`, band logs `sport start 1`, `stfitness tp <fwCode>`, enables SAR wear, and switches PPG sensor config **`cfg0 -> cfg3`** for high-frequency workout tracking; on `STOP`, logs `endfitness Stepnum:...,kcal:...,avgCadence:...`, `sport stop 0`, and switches PPG back **`cfg3 -> cfg0`**.
+2. **Real-Time Workout Stream (`363` `RING_WEAR_SPORT_DATA`, `6f01` Notify):**
+   - Pushed unsolicited every **2 seconds** while running (paused during `SPORT_STATUS_PAUSE`).
+   - Message path: `SEWear { id: 363, sporting (f8): { wear_sport_data (f5): SEWearSportData } }`:
+     - `f1` `heart_rate` (`bpm`), `f2` `calories` (`kcal`), `f3` `steps`, `f4` `distance` (`m`), `f5` `sport_timestamp` (epoch s), `f6` `sport_level` (`0=INACTIVE..3=HIGH`), `f7..f11` `hr_zone_1..hr_zone_5` (zone seconds; on R1 `1.4.4`, Warm-Up seconds populate `f11` and Fat-Burning seconds populate `f10`).
+3. **Workout Status Query (`356` `GET_RING_SPORT_STATUS`, read-only):**
+   - Request: `08 e4 02`. Reply decodes the exact same `f8.f10` `SERingSportStatusData` struct without changing workout state `[HW-VERIFIED]`.
 
 ---
 
@@ -212,7 +238,11 @@ After sending `123` + `117`, the band automatically pushes queued activity files
 
 ---
 
-## 7. Secondary Channels (`[APK-CONFIRMED]`)
+## 7. Secondary Channels (`[LOG-OBSERVED]` + `[APK-CONFIRMED]`)
 
-- **Sport Detail Notify (`16186f03`):** Carries non-protobuf binary workout telemetry (`SportParsing`) during/after manually triggered workouts (`Packet 1` header: `[seq][totalBlocks u16][blockIdx u16]`). Still subscribe CCCD and ACK chunked transfers if received.
+- **Sport Detail Notify (`16186f03`):** Streams binary recorded workout traces (`0x88`) and summary reports (`0x89`) after **`117` (`GET_FITNESS_SPORT_ID_LIST`) → `119` (`REQUEST_FITNESS_SPORT_ID_LIST`)** `[LOG-OBSERVED]`:
+  - After normal `6f03` chunk reassembly (`[00 00 00 00 nLo nHi]` → chunks `[seq u16 LE]<bytes>` → `00 00 01 00` END ACK), bytes `[0..3]` of the reassembled block are `[totalBlocks u16 LE, blockIdx u16 LE]` (`01 00 01 00` for single-slice payloads), followed by the binary record ending in a **4-byte IEEE CRC32 (LE)** over `[4 .. end-4]`.
+  - **Record ID Header (`7` bytes):** `[start_ts u32 LE][tz_quarter_hours i8][version u8][type_flags u8]` (`0x88` = 1-Hz point series, `0x89` = fixed-offset workout summary report).
+  - **`0x88` Point Trace:** `[7B id][3B flags/validity (e.g. 00 ff 00)]` + repeated pause-delimited segments `{ [u32 LE count][u32 LE segStartTs] + count × 3B }` where byte `[2]` of each 3-byte tuple is **1-Hz heart rate (`bpm`)**.
+  - **`0x89` Summary Report:** Fixed offsets verified against `tests/fixtures/workout/6f03_walk_report_0x89.bin` (after stripping `[totalBlocks u16, blockIdx u16]`): `start_ts` (`+13`, `u32`), `end_ts` (`+17`, `u32`), `duration_s` (`+21`, `u32`), `distance_m` (`+25`, `u32`), `calories` (`+29`, `u32`), `slowest_pace` (`+35`, `u32`), `steps` (`+43`, `u32`), `max_cadence` (`+47`, `u16`), `avg_hr` (`+49`, `u8`), `max_hr` (`+50`, `u8`), `min_hr` (`+51`, `u8`), `fat_burn_s` (`+92`, `u32`), `warm_up_s` (`+96`, `u32`), `avg_pace` (`+100`, `u32`), `avg_cadence` (`+108`, `u32`).
 - **Large File / OTA Upload (`16186f04`):** Streams `[00][type][16x00][len u32 LE] + payload + CRC32` in `<= 4000/MTU` packet pieces. **Never write to `6f04` unless implementing verified OTA.**

@@ -45,7 +45,16 @@ final class BandViewModel: ObservableObject {
         // 4. Turn on live push (164 START -> 165 reports)
         try? await manager.setLiveEnabled(true)
 
-        // 5. Trigger read-only full history sync (stops live safely, drains 1.5s, syncs, resumes live)
+        // 5. Optional: Multi-workout high-rate sensor mode (355 START -> 363 stream every ~2s)
+        manager.onWorkoutSample = { wo in
+            print("Workout HR: \(wo.heartRate) bpm | Steps: \(wo.steps ?? 0) | Kcal: \(wo.calories)")
+        }
+        // try? await manager.startWorkout(sportType: NoiseRepSportType.strengthTraining)
+        // ... later: try? await manager.pauseWorkout(sportType: .strengthTraining)
+        // ... later: try? await manager.resumeWorkout(sportType: .strengthTraining)
+        // ... finish: try? await manager.stopWorkout(sportType: .strengthTraining)
+
+        // 6. Trigger read-only full history sync (stops live safely, drains 1.5s, syncs, resumes live)
         do {
             let result = try await manager.syncHistory()
             print("Synced \(result.records.count) records, files: \(result.files.count)")
@@ -70,17 +79,23 @@ Location: [`developer/sdk/typescript/`](../sdk/typescript/)
 
 ### Web Bluetooth (Chrome / Edge Desktop, Android Chrome, iPhone Safari BEACIO)
 ```ts
-import { NoiseRepClient, WebBluetoothAdapter } from './sdk/typescript/src/index.ts';
+import { NoiseRepClient, SPORT_TYPES, WebBluetoothAdapter } from './sdk/typescript/src/index.ts';
 
 const adapter = new WebBluetoothAdapter();
 const client = new NoiseRepClient(adapter, {
   onStatus: (status) => console.log('Band state:', status),
   onLive: (live) => console.log('Live HR:', live.heartRate, 'Battery:', live.battery),
+  onWorkout: (sample) => console.log('Workout HR:', sample.heart_rate, 'Steps:', sample.steps, 'Kcal:', sample.calories),
   onLog: (line) => console.debug(line),
 });
 
 await client.connect();        // Prompts Noise_REP_* picker
 await client.setLive(true);    // Streams SEBasicData live pushes + 10s keep-alive
+// Or run multi-workout high-rate PPG mode (355 START/PAUSE/RESUME/STOP -> 363 stream):
+await client.startWorkout(SPORT_TYPES.OUTSIDE_RUN);
+// await client.pauseWorkout(SPORT_TYPES.OUTSIDE_RUN);
+// await client.resumeWorkout(SPORT_TYPES.OUTSIDE_RUN);
+const endStatus = await client.stopWorkout(SPORT_TYPES.OUTSIDE_RUN);
 const data = await client.sync(); // Safely pauses live, drains, syncs records + RRI files, resumes live
 ```
 
