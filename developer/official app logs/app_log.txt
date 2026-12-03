@@ -1,0 +1,61 @@
+
+[LOG_ROTATED] reason=over_threshold dropped_synced_bytes=74146 dropped_unsynced_bytes=0 kept_bytes=1225
+
+03-12-2026 20:28:33 : [DASHBOARD_SYNC][sync_id=633C88FB-B5BB-4A8F-8F33-1632B1411610] APP_LOG_FILE_FETCHED fetched=true new_bytes=74146 offset=0 source=periodic
+
+03-12-2026 20:28:33 : [DASHBOARD_SYNC][sync_id=633C88FB-B5BB-4A8F-8F33-1632B1411610] FALCON_LOG_FILE_FETCHED fetched=true new_bytes=280291 offset=0 file=ZHDLogsaa:bb:cc:xx:xx:xx.txt source=periodic
+
+03-12-2026 20:28:33 : [DASHBOARD_SYNC][sync_id=633C88FB-B5BB-4A8F-8F33-1632B1411610] LOG_UPLOAD_API_CALLED app_log_bytes=74146 falcon_log_bytes=280291 firmware_log_bytes=0
+
+03-12-2026 20:28:34 : [LOG_UPLOAD] REQUEST_PREPARED endpoint=/logging/nfa/upload_logs permitted=true app_log_bytes=74146 sdk_log_bytes=280291 firmware_log_bytes=0 failure_upload=false
+
+03-12-2026 20:28:34 : [LOG_UPLOAD] PART field=app_logs raw_bytes=74146 sent_bytes=8548 zipped=true start_ts=1796309844000 end_ts=1796309913000
+
+03-12-2026 20:28:34 : [LOG_UPLOAD] PART field=sdk_logs raw_bytes=280291 sent_bytes=25128 zipped=true start_ts=1796309883000 end_ts=1796309913000
+
+03-12-2026 20:28:34 : [LOG_UPLOAD] API_RESPONSE success=true status_code=200 duration_ms=118
+
+03-12-2026 20:28:34 : [DASHBOARD_SYNC][sync_id=633C88FB-B5BB-4A8F-8F33-1632B1411610] LOG_UPLOAD_API_RESPONSE success=true
+
+03-12-2026 20:28:35 : [DASHBOARD_SYNC][sync_id=633C88FB-B5BB-4A8F-8F33-1632B1411610] DASHBOARD_FETCH_API_CALLED start_date=2026-12-03 end_date=2026-12-03
+
+03-12-2026 20:28:35 : [DASHBOARD_SYNC][sync_id=633C88FB-B5BB-4A8F-8F33-1632B1411610] DASHBOARD_FETCH_API_RESPONSE received=true valid_data=true days_received=1 dates=["2026-12-03"] duration_ms=62
+
+03-12-2026 20:28:36 : [DASHBOARD_SYNC][sync_id=633C88FB-B5BB-4A8F-8F33-1632B1411610] DASHBOARD_CACHE_UPDATED saved=true days_saved=1
+
+03-12-2026 20:28:36 : [DASHBOARD_SYNC][sync_id=633C88FB-B5BB-4A8F-8F33-1632B1411610] LOCAL_DATA_MARKED_SYNCED for_hydration=false
+
+03-12-2026 20:28:36 : [DASHBOARD_SYNC][sync_id=633C88FB-B5BB-4A8F-8F33-1632B1411610] APP_SERVER_SYNC_COMPLETED status=success duration_ms=2740
+
+03-12-2026 20:28:36 : [DASHBOARD_UI] SYNC_FLOW_COMPLETED success=true dashboard_refresh_called=true
+
+03-12-2026 20:28:36 : [DASHBOARD_UI] DASHBOARD_REFRESH_STARTED date=2026-12-03
+
+03-12-2026 20:28:36 : [DASHBOARD_UI] DASHBOARD_REFRESH_COMPLETED refreshed=true data_present=true metrics=["steps", "resting_heart_rate", "heart_rate", "blood_oxygen", "stress", "sleep", "temperature", "respiration", "hrv"] dashboard_version=2
+
+03-12-2026 20:28:40 : Watch Battery Reading ----> 86 
+
+
+03-12-2026 20:29:19 : [DASHBOARD_SYNC] LOG_UPLOAD_TRIGGER source=foreground decision=skip reason=paired_device_connected owner=dashboard_sync
+
+03-12-2026 20:29:19 : [ZHDBLE] BASIC_DATA_UPLOAD_STARTED source=app_foreground mode=0 sdk_connected=true
+
+03-12-2026 20:29:25 : [DASHBOARD_SYNC] LOG_UPLOAD_TRIGGER source=foreground decision=skip reason=paired_device_connected owner=dashboard_sync
+
+03-12-2026 20:29:25 : [ZHDBLE] BASIC_DATA_UPLOAD_STARTED source=app_foreground mode=0 sdk_connected=true
+
+03-12-2026 20:34:59 : [DASHBOARD_SYNC] LOG_UPLOAD_TRIGGER source=foreground decision=skip reason=paired_device_connected owner=dashboard_sync
+
+03-12-2026 20:34:59 : [ZHDBLE] BASIC_DATA_UPLOAD_STARTED source=app_foreground mode=0 sdk_connected=true
+
+03-12-2026 20:34:59 : [DASHBOARD_UI] FOREGROUND_LAYOUT_RECOVERED date=2026-12-03 inactive_seconds=331
+
+03-12-2026 20:34:59 : [DASHBOARD_UI] PAGE_RENDER_CACHE_REFRESHED date=2026-12-03 dashboard_version=2 sections=1
+
+03-12-2026 20:36:00 : [DASHBOARD_SYNC] LOG_UPLOAD_TRIGGER source=foreground decision=skip reason=paired_device_connected owner=dashboard_sync
+
+03-12-2026 20:36:00 : [ZHDBLE] BASIC_DATA_UPLOAD_STARTED source=app_foreground mode=0 sdk_connected=true
+
+03-12-2026 20:36:13 : [DASHBOARD_SYNC] LOG_UPLOAD_TRIGGER source=foreground decision=skip reason=paired_device_connected owner=dashboard_sync
+
+03-12-2026 20:36:13 : [ZHDBLE] BASIC_DATA_UPLOAD_STARTED source=app_foreground mode=0 sdk_connected=true
