@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cmd, decodePayload, encode, field, hex, sync, assembleFiles, decodeRri, nameTime, Band, WRITE } from '../sample-app/noise.js';
+import { cmd, decodePayload, encode, field, hex, sync, assembleFiles, decodeRri, nameTime, Band, WRITE } from '../testing-app/noise.js';
 
 const fx = (n) => new Uint8Array(readFileSync(new URL(`./fixtures/${n}`, import.meta.url)));
 const sum = (a) => a.reduce((x, y) => x + y, 0);

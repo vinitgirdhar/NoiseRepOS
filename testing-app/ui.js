@@ -182,7 +182,7 @@ export function renderVisualData(history, day, live) {
         </svg>
       </div>
       <h3>No band data loaded yet</h3>
-      <p class="muted">Tap <b>Connect Band</b> above to pair with your Noise REP or Luna Band over BLE and pull live and historical data automatically.</p>
+      <p class="muted">Press <b>Connect Band</b> to pair with your Noise REP or Luna Band over BLE and pull live and historical data automatically.</p>
     </section>`;
   }
 

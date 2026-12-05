@@ -5,7 +5,7 @@ This folder contains the **zero-dependency Web Bluetooth developer testing app /
 It removes all consumer fitness-app UI and focuses solely on:
 1. **Connecting directly via BLE** (`Noise_REP_*`, `Luna*`, `LUNA*`) as a website, installed PWA, or Android Chrome web app (and reconnecting automatically when permitted via `navigator.bluetooth.getDevices`).
 2. **Showing the live BLE protocol pipeline** (`Discover` → `GATT` → `16186f00` → `6f01/6f02/6f03 Notify` → `Chunked SEWear Sync`) so developers can see exactly how the protocol connects to the band.
-3. **Displaying all pulled band data in two formats** (`Both` / `Visual` / `Short Tech`):
+3. **Displaying all pulled band data in two formats** (`Simple` / `Combined` / `Technical`):
    - **Visual Format:** Human-readable cards, 24h step bar chart, 24h HR line chart, GoMore sleep stage hypnogram, SpO2 / Skin Temp / Stress / Body Battery / Resp Rate / Sleep HRV sparklines, auto workouts, and RRI files.
    - **Short Technical Format:** Concise protocol endpoint summary, per-command metric ledger, RRI file summary, short live TX/RX frame feed, plus JSON / raw hex capture exports.
 
@@ -14,12 +14,12 @@ It removes all consumer fitness-app UI and focuses solely on:
 
 ## Running Locally
 
-Serve the `sample-app/` directory over any static HTTP server (HTTPS is required outside `localhost` for Web Bluetooth):
+Serve the `testing-app/` directory over any static HTTP server (HTTPS is required outside `localhost` for Web Bluetooth):
 
 ```bash
-npx serve sample-app -l 4317
+npx serve testing-app -l 4317
 # OR
-python -m http.server 4317 -d sample-app
+python -m http.server 4317 -d testing-app
 ```
 
 Open `http://localhost:4317` in Chrome/Edge (Desktop or Android), or Bluefy / Safari + BEACIO on iOS. Force-stop **NoiseFit** (or the official Luna companion app) first so the band accepts a BLE central connection.

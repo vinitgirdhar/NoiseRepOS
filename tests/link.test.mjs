@@ -2,8 +2,8 @@
 // transport (start frame / chunks / acks) over fake Web Bluetooth objects.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { encode, field, hex, PROBES, SERVICE, READ, WRITE, ACT } from '../sample-app/noise.js';
-import { createLink } from '../sample-app/link.js';
+import { encode, field, hex, PROBES, SERVICE, READ, WRITE, ACT } from '../testing-app/noise.js';
+import { createLink } from '../testing-app/link.js';
 
 const BASIC = encode([[1, 165], [12, encode([[4, encode([[1, 307], [2, 800], [3, 233], [4, 70], [5, 97],
   [7, encode([[1, 59], [2, 2]])], [9, 0], [13, 53], [14, 821], [15, 92]])]])]]);

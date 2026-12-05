@@ -3,12 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { BAND_NAME_PREFIXES, decodePayload, decodeProbeEntry, decodeRri, encode, hex, requestBand, READ, WRITE, ACT, SERVICE } from '../sample-app/noise.js';
-import { createLink, summarizeFrame } from '../sample-app/link.js';
-import { merge, daysOf, dayRecords, sampleStats, activeMinutes } from '../sample-app/store.js';
-import { buildFirmwareAudit } from '../sample-app/audit.js';
-import { renderPipeline, renderDeviceStrip, renderVisualData, renderFirmwareAuditVisual } from '../sample-app/ui.js';
-import { renderProtocolSummary, renderShortTech, renderFirmwareAuditTech } from '../sample-app/raw.js';
+import { BAND_NAME_PREFIXES, decodePayload, decodeProbeEntry, decodeRri, encode, hex, requestBand, READ, WRITE, ACT, SERVICE } from '../testing-app/noise.js';
+import { createLink, summarizeFrame } from '../testing-app/link.js';
+import { merge, daysOf, dayRecords, sampleStats, activeMinutes } from '../testing-app/store.js';
+import { buildFirmwareAudit } from '../testing-app/audit.js';
+import { renderPipeline, renderDeviceStrip, renderVisualData, renderFirmwareAuditVisual } from '../testing-app/ui.js';
+import { renderProtocolSummary, renderShortTech, renderFirmwareAuditTech } from '../testing-app/raw.js';
 
 const fx = (n) => new Uint8Array(readFileSync(new URL(`./fixtures/${n}`, import.meta.url)));
 

@@ -2,6 +2,6 @@ tests
 package.json
 .claude
 developer
-sample-app/HARDWARE.md
-sample-app/README.md
+testing-app/HARDWARE.md
+testing-app/README.md
 README.md

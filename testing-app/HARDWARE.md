@@ -1,6 +1,6 @@
 # Noise REP band: initial hardware notes (superseded by `developer/docs/`)
 
-> **Note:** These are the original hardware notes written for the reference [`sample-app/`](./).  
+> **Note:** These are the original hardware notes written for the reference [`testing-app/`](./).  
 > For the complete, up-to-date protocol specification — including **multi-workout mode (`355` / `363` / `6f03`)**, recovered `.proto` schemas, and iOS/TypeScript/Python SDKs — see **[`../developer/docs/`](../developer/docs/)** and **[`../tests/fixtures/workout/`](../tests/fixtures/workout/)**.
 
 Sources: your band (firmware 1.4.4, model R1), captures from 2026-12-01, and the

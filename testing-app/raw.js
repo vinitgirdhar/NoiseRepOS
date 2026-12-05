@@ -75,17 +75,17 @@ export function renderShortTech(history, day, frames = [], live = null) {
   </div>` : '';
 
   const rows = recs.map((r) => `<tr>
-    <td><code>113 m=${r.metric}</code></td>
-    <td>${esc(r.name)}</td>
-    <td class="muted">${esc(WIRE_FORMAT[r.metric] || `u8 @ ${r.interval_s || '?'}s`)}</td>
-    <td>${esc(shortSummary(r))}</td>
+    <td data-label="Cmd"><code>113 m=${r.metric}</code></td>
+    <td data-label="Metric"><b>${esc(r.name)}</b></td>
+    <td data-label="Wire format" class="muted">${esc(WIRE_FORMAT[r.metric] || `u8 @ ${r.interval_s || '?'}s`)}</td>
+    <td data-label="Decoded">${esc(shortSummary(r))}</td>
   </tr>`).join('');
 
   const fileRows = files.map((f) => `<tr>
-    <td><code>4097</code></td>
-    <td>${esc(f.name)}</td>
-    <td class="muted">${f.chunks ?? '?'} chunks · ${f.size} B · ${f.complete ? 'complete' : 'incomplete'}</td>
-    <td>${f.beats != null ? `${f.beats} beats (u16 LE 1 Hz)` : 'binary blob'}</td>
+    <td data-label="Cmd"><code>4097</code></td>
+    <td data-label="File"><b>${esc(f.name)}</b></td>
+    <td data-label="Transfer" class="muted">${f.chunks ?? '?'} chunks · ${f.size} B · ${f.complete ? 'complete' : 'incomplete'}</td>
+    <td data-label="Decoded">${f.beats != null ? `${f.beats} beats (u16 LE 1 Hz)` : 'binary blob'}</td>
   </tr>`).join('');
 
   const frameLines = frames.slice(0, 25).map((f) => {
@@ -94,7 +94,7 @@ export function renderShortTech(history, day, frames = [], live = null) {
   }).join('') || '<p class="muted small">No BLE frames exchanged yet in this session.</p>';
 
   return `<section class="card panel">
-    <div class="panel-head"><h3>Short Technical Data Summary</h3><small class="muted">${esc(day || 'No day')}</small></div>
+    <div class="panel-head"><h3>Decoded Data Summary</h3><small class="muted">${esc(day || 'No day')}</small></div>
     ${liveRow}
     ${(rows || fileRows)
       ? `<div class="table-wrap"><table class="tech-table">
@@ -104,7 +104,7 @@ export function renderShortTech(history, day, frames = [], live = null) {
       : '<p class="muted small">No synced records yet.</p>'}
   </section>
   <section class="card panel">
-    <div class="panel-head"><h3>Short Live Packet Trace</h3><small class="muted">Latest ${Math.min(frames.length, 25)} frames</small></div>
+    <div class="panel-head"><h3>Live Packet Trace</h3><small class="muted">Latest ${Math.min(frames.length, 25)} frames</small></div>
     <div class="trace-list">${frameLines}</div>
   </section>`;
 }
@@ -121,15 +121,15 @@ export const fileList = (h) => Object.values(h.files || {})
 /** Short Technical Format table for the Firmware v1.4.4 -> v1.4.5 audit & probe registers. */
 export function renderFirmwareAuditTech(audit) {
   const rows = audit.items.map((item) => `<tr>
-    <td><b>${esc(item.title)}</b><br><span class="muted">${esc(item.status.toUpperCase())}</span></td>
-    <td><code>${esc(item.cmds)}</code></td>
-    <td>${esc(item.liveCheck)}</td>
+    <td data-label="Update area"><b>${esc(item.title)}</b><br><span class="muted">${esc(item.status.toUpperCase())}</span></td>
+    <td data-label="BLE cmds"><code>${esc(item.cmds)}</code></td>
+    <td data-label="Live cross-check">${esc(item.liveCheck)}</td>
   </tr>`).join('');
 
   const probeRows = (audit.probeList || []).map((p) => `<tr>
-    <td><code>${p.id}</code></td>
-    <td>${esc(p.name)}</td>
-    <td>${esc(p.summary)}</td>
+    <td data-label="Cmd"><code>${p.id}</code></td>
+    <td data-label="Register"><b>${esc(p.name)}</b></td>
+    <td data-label="Decoded reply">${esc(p.summary)}</td>
   </tr>`).join('');
 
   return `<section class="card panel anim-in">

@@ -1,8 +1,27 @@
-# NoiseRepOS — Direct Developer Integration Guide for Noise REP Band & Luna Band
+# Noise REP Band & Luna Band SDK — Bluetooth (BLE) API, Protocol & Developer Kit
 
-Everything any app team (**Bevel**, **Tempo**, recovery/sleep platforms, workout trackers, or custom iOS/Android/React Native/Web/Python apps) needs to **connect directly to the Noise REP Band or Luna Band over Bluetooth Low Energy** and read health, sleep, HRV/RRI, and high-frequency workout sensor streams — **without using NoiseFit or the Noise/Luna cloud**. Both bands share the **exact same hardware (`Model R1`) and BLE protocol (`SEWear`)**.
+**Open-source developer kit for the Noise REP Band and Luna Band (Model R1).** Connect to the band directly over Bluetooth Low Energy from your own **iOS, Android, React Native, Flutter, Web or Python** app and read steps, heart rate, SpO2, sleep stages, HRV / RRI, stress, body battery, skin temperature and live workout data — **without NoiseFit and without the Noise / Luna cloud**.
 
-The standalone Web Bluetooth developer testing app lives inside **[`sample-app/`](./sample-app/)**, while the root repository focuses on **drop-in SDKs, protocol specs, schemas, and real hardware captures**.
+**[Live demo: Web Bluetooth band reader](https://noiserep-os.vercel.app)** · [Protocol spec](./developer/docs/PROTOCOL_SPEC.md) · [Swift SDK](./developer/sdk/ios-swift/) · [TypeScript SDK](./developer/sdk/typescript/) · [Python client](./developer/sdk/python/noiserep_client.py) · [Protobuf schemas](./developer/proto/)
+
+![Platforms](https://img.shields.io/badge/platforms-iOS%20%7C%20Android%20%7C%20Web%20%7C%20React%20Native%20%7C%20Python-0071e3) ![BLE](https://img.shields.io/badge/Bluetooth-BLE%20GATT%20%2B%20Protobuf-34c759) ![Firmware](https://img.shields.io/badge/firmware-1.4.4%20%2F%201.4.5-555)
+
+<p align="center">
+  <img src="developer/NoiseRep%20photos/noiserep-band-black.png" alt="Noise REP Band (Luna Band, Model R1) smart fitness band — black" width="260">
+  <img src="developer/NoiseRep%20photos/noiserep-band-orange.png" alt="Noise REP Band smart fitness band — orange" width="260">
+</p>
+
+What is inside, in one line each:
+
+- **Complete BLE protocol** — GATT service `16186f00-…-00807f9b34fb`, characteristics `6f01`–`6f05`, chunked framing, every command ID, byte-level metric layouts.
+- **Drop-in SDKs** — Swift Package (CoreBluetooth), TypeScript (Web Bluetooth + `react-native-ble-plx`), single-file Python (`bleak`).
+- **18 recovered `.proto` files** (`SEWear` Protobuf 2) for Kotlin, Flutter/Dart, Rust, Go, C++.
+- **Real hardware captures** — binary fixtures and sanitized NoiseFit logs so you can test without a band.
+- **Web Bluetooth testing app** — [`testing-app/`](./testing-app/), runs in Chrome / Edge, shows a Simple view for anyone and a Technical view for developers.
+
+Both bands share the **exact same hardware (`Model R1`) and BLE protocol (`SEWear`)**, so everything here works for the Noise REP Band and the Luna Band alike.
+
+> Unofficial community project. Not affiliated with or endorsed by Noise. Product names are used only to describe compatibility.
 
 ---
 
@@ -30,7 +49,7 @@ Pick the integration path that fits your stack:
 | **2. TypeScript / React Native / Web SDK** | **React Native (`react-native-ble-plx`)**, Expo, Electron, Web BLE, Node | **[`developer/sdk/typescript/`](./developer/sdk/typescript/)** | Zero | Transport + Protobuf codec + `NoiseRepClient` + adapters (`WebBluetoothAdapter`, `ReactNativeBlePlxAdapter`) + TRIMP Strain / Malik RMSSD HRV / Sleep / Recovery analytics |
 | **3. Build Your Own Native Stack** | **Kotlin / Android**, **Flutter / Dart**, **C++**, **Rust**, **Go** | **[`developer/docs/`](./developer/docs/)** + **[`developer/proto/`](./developer/proto/)** | None | Step-by-step copyable pseudocode ([`ALGORITHMS.md`](./developer/docs/ALGORITHMS.md)), byte-level wire spec ([`PROTOCOL_SPEC.md`](./developer/docs/PROTOCOL_SPEC.md)), platform BLE gotchas ([`BLE_STRATEGY.md`](./developer/docs/BLE_STRATEGY.md)), safety rules, and 18 `.proto` files |
 | **4. Python CLI & Validation Client** | Prototyping, desktop tools, CI hardware verification | **[`developer/sdk/python/noiserep_client.py`](./developer/sdk/python/noiserep_client.py)** | `bleak` (for live BLE) | Single-file reference CLI supporting `sync`, `live`, and `workout --sport ...` plus offline decoders |
-| **5. Developer BLE Testing App (PWA)** | Direct BLE connection, protocol step inspector & band data viewer (website, web app, Android Chrome) | **[`sample-app/`](./sample-app/)** | None | Connects directly to Noise REP & Luna Band over Web Bluetooth, visualizes all synced/live band metrics, and shows a short technical protocol summary + frame export |
+| **5. Developer BLE Testing App (PWA)** | Direct BLE connection, protocol step inspector & band data viewer (website, web app, Android Chrome) | **[`testing-app/`](./testing-app/)** | None | Connects directly to Noise REP & Luna Band over Web Bluetooth, visualizes all synced/live band metrics, and shows a technical protocol summary + frame export |
 
 ---
 
@@ -53,7 +72,7 @@ NoiseRepOS/
 │   ├── proto/                   ← 18 .proto files recovered from NoiseFit APK (`Wear.proto`, `Fitness.proto`, `Sporting.proto`, ...)
 │   ├── official app logs/       ← Sanitized NoiseFit iOS BLE captures (incl. Walking workout + firmware logs)
 │   └── tests/                   ← Cross-language SDK tests & workout/history `.bin` fixtures
-├── sample-app/                  ← Developer BLE Testing Web App / PWA (Visual + Short Technical band data viewer)
+├── testing-app/                 ← Developer BLE Testing Web App / PWA (Simple + Technical band data viewer)
 └── tests/
     ├── *.test.mjs               ← Sample app unit & integration suite (`npm test`)
     └── fixtures/
@@ -174,8 +193,37 @@ python developer/tests/verify_python.py
 # TypeScript offline analytics example (Strain, HRV RMSSD, Resting HR, Recovery)
 node developer/sdk/typescript/examples/quickstart.mjs
 
-# Developer BLE Testing App & protocol tests (`sample-app/` modules)
+# Developer BLE Testing App & protocol tests (`testing-app/` modules)
 npm test
 ```
 
 See **[`developer/docs/`](./developer/docs/)**, **[`tests/fixtures/workout/WORKOUT.md`](./tests/fixtures/workout/WORKOUT.md)**, and **[`developer/official app logs/`](./developer/official%20app%20logs/)** for full packet-level details.
+
+---
+
+## FAQ
+
+### Does the Noise REP Band have an API or SDK?
+Noise does not publish one. This repository documents the band's Bluetooth protocol end to end and ships working SDKs for Swift, TypeScript / React Native / Web and Python, verified against real hardware.
+
+### How do I connect a Noise REP Band or Luna Band to my own app?
+Scan for devices named `Noise_REP_*`, `Luna*` or `LUNA*`, connect to GATT service `16186f00-0000-1000-8000-00807f9b34fb`, enable notifications on `6f01`, `6f02` and `6f03`, then send chunked `SEWear` protobuf commands. Step-by-step: [How an app connects](#how-an-app-eg-bevel-or-tempo-connects-directly-to-noise-rep--luna-band) and [`BLE_STRATEGY.md`](./developer/docs/BLE_STRATEGY.md).
+
+### Can I export Noise band data without the NoiseFit app?
+Yes. Open the [web band reader](https://noiserep-os.vercel.app) in Chrome or Edge, press **Connect Band**, then **Export JSON** from the menu. The sync is read-only and never deletes records from the band.
+
+### Which data can I read from the band?
+Steps, distance, calories, 30-second heart rate, resting HR, SpO2, skin temperature, GoMore sleep stages and naps, sleep HRV, 1 Hz RR intervals, respiratory rate, stress, body battery, health score, auto-detected workouts, live telemetry and high-rate workout heart rate. See the [protocol spec](./developer/docs/PROTOCOL_SPEC.md).
+
+### Does it work on iPhone?
+Yes. Native apps use the [Swift SDK](./developer/sdk/ios-swift/) (CoreBluetooth, no pairing PIN). The web app needs a Web Bluetooth browser on iOS such as Bluefy, or Safari with a Web Bluetooth extension.
+
+### Why can't my app connect while NoiseFit is open?
+The band accepts one Bluetooth central at a time. Force-close NoiseFit (or the Luna app) first.
+
+### Is it safe for the band?
+The SDKs are read-only by default. They never send `115` / `121` confirm commands, which would delete records from band memory. See [`DATA_AND_SAFETY.md`](./developer/docs/DATA_AND_SAFETY.md).
+
+---
+
+**Keywords:** Noise REP Band API, Noise REP Band SDK, Luna Band API, Noise smart band Bluetooth protocol, NoiseFit alternative, Noise band reverse engineering, Noise band BLE GATT UUID, Noise band data export, Noise band Web Bluetooth, Noise band React Native, Noise band Flutter, Noise band Python, HRV RRI export, Model R1 SEWear protobuf.
