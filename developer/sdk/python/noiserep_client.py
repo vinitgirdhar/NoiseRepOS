@@ -20,6 +20,7 @@ import zlib
 from typing import Any
 
 BAND_PREFIX = "Noise_REP_"
+BAND_PREFIXES = ("Noise_REP_", "Luna", "LUNA")
 SERVICE_UUID = "16186f00-0000-1000-8000-00807f9b34fb"
 READ_UUID = "16186f01-0000-1000-8000-00807f9b34fb"
 WRITE_UUID = "16186f02-0000-1000-8000-00807f9b34fb"
@@ -621,11 +622,11 @@ async def main_async(args):
     from bleak import BleakClient, BleakScanner
 
     device = await BleakScanner.find_device_by_filter(
-        lambda d, adv: any((lbl or "").startswith(BAND_PREFIX) for lbl in (d.name, adv.local_name)),
+        lambda d, adv: any((lbl or "").startswith(BAND_PREFIXES) for lbl in (d.name, adv.local_name)),
         timeout=args.scan_timeout,
     )
     if device is None:
-        raise SystemExit("No Noise_REP_* band found (ensure NoiseFit is force-stopped).")
+        raise SystemExit("No Noise_REP_* or Luna* band found (ensure NoiseFit / official companion app is force-stopped).")
 
     opts = {"services": [SERVICE_UUID], "winrt": {"use_cached_services": False}} if sys.platform == "win32" else {}
     async with BleakClient(device, timeout=20.0, **opts) as client:

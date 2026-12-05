@@ -1,6 +1,6 @@
-# Noise REP Band — Developer Integration Kit
+# Noise REP Band & Luna Band — Developer Integration Kit
 
-Everything an external developer needs to understand **how the Noise REP Band communicates with an iPhone (iOS `CoreBluetooth`) and external apps**, along with complete protocol specs, language-agnostic algorithms, recovered protobuf schemas, iOS Swift & TypeScript reference SDKs, and real hardware capture test fixtures — **without depending on the NoiseFit app or Noise cloud**.
+Everything an external developer needs to understand **how the Noise REP Band and Luna Band communicate with an iPhone (iOS `CoreBluetooth`), Android, Web, and external apps** (both bands share identical hardware `Model R1` and the `SEWear` BLE protocol), along with complete protocol specs, language-agnostic algorithms, recovered protobuf schemas, iOS Swift & TypeScript reference SDKs, and real hardware capture test fixtures — **without depending on the NoiseFit app or Noise/Luna cloud**.
 
 ---
 
@@ -8,7 +8,7 @@ Everything an external developer needs to understand **how the Noise REP Band co
 
 | Property | Value | Status |
 |---|---|---|
-| **Device Identity** | `Noise_REP_<4-HEX-MAC>` (`Model: R1`, NoiseFit `LUNA_BAND`) | `[HW-VERIFIED]` (fw `1.4.4`) + `[APK-CONFIRMED]` |
+| **Device Identity** | **Noise REP Band** & **Luna Band** — `Noise_REP_<4-HEX-MAC>` / `Luna*` (`Model: R1`, NoiseFit `LUNA_BAND`) | `[HW-VERIFIED]` (fw `1.4.4`) + `[APK-CONFIRMED]` |
 | **BLE Transport Family** | Xiaomi-wear-style chunked protobuf (`ZH SDK Apricot`, `SEWear`) | `[HW-VERIFIED]` + `[APK-CONFIRMED]` |
 | **GATT Service UUID** | `16186f00-0000-1000-8000-00807f9b34fb` *(note `807f`, not SIG `805f`)* | `[HW-VERIFIED]` |
 | **Characteristics** | `6f01` (cmd reply notify), `6f02` (cmd write + band ACK notify), `6f03` (activity/sport `0x88`/`0x89` detail notify), `6f04` (large file/OTA), `6f05` (aux write) | `[HW-VERIFIED]` (`6f01–6f03`) + `[LOG-OBSERVED]` (`6f03` workout detail) + `[APK-CONFIRMED]` (`6f04–6f05`) |

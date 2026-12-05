@@ -1,27 +1,59 @@
-// Persistent band link: stays connected, reconnects on drop, keeps a
-// timestamped capture of every message both ways, runs live mode, history
-// sync and read-only probes over the one connection (the band allows one).
-import { requestBand, openBand, sync, encode, field, hex, tree, parseBasic,
-  LIVE_START, LIVE_STOP, WEAR_QUERY, PROBES } from './noise.js';
+// Persistent band link: connects to Noise REP or Luna Band, reconnects on drop,
+// keeps a timestamped capture of every message both ways, runs live mode,
+// read-only history sync, and read-only setting probes over one connection.
+import {
+  requestBand, openBand, sync, encode, field, hex, tree, parseBasic, parseWear, parseWorkout,
+  BAND_NAME_PREFIXES, CMD_NAMES, LIVE_START, LIVE_STOP, WEAR_QUERY, PROBES,
+} from './noise.js';
 
-const CAPTURE_MAX = 20000; // ponytail: in-memory ring; export before it rolls over
-const POLL_MS = 10000; // live re-poll / keep-alive cadence (as the Python live link)
+const CAPTURE_MAX = 20000; // in-memory ring; export before it rolls over
+const POLL_MS = 10000; // live re-poll / keep-alive cadence
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const typeOf = (b) => { try { return field(b, 1) ?? null; } catch { return null; } };
 
-export function createLink({ log, onStatus, onLive, onMessage }) {
+export function summarizeFrame(dir, bytes) {
+  const type = typeOf(bytes);
+  const name = (type != null && CMD_NAMES[type]) || (type != null ? `CMD_${type}` : 'RAW');
+  let note = `${bytes.length} B`;
+  try {
+    if (type === 165) {
+      const b = parseBasic(bytes);
+      if (b) note = `HR ${b.heart_rate ?? '–'} · SpO2 ${b.spo2 ?? '–'}% · steps ${b.steps ?? '–'} · batt ${b.battery ?? '–'}%`;
+    } else if (type === 420 && dir === 'rx') {
+      const w = parseWear(bytes);
+      if (w !== null) note = w ? 'worn on wrist' : 'off wrist / charging';
+    } else if ((type === 363 || type === 99) && dir === 'rx') {
+      const wo = parseWorkout(bytes);
+      if (wo) note = `workout HR ${wo.heart_rate} · ${wo.calories} kcal · ${wo.steps ?? 0} steps`;
+    } else if (type === 4097 && dir === 'rx') {
+      note = `file chunk (${bytes.length} B)`;
+    } else if (type === 113 && dir === 'rx') {
+      note = `series payload (${bytes.length} B)`;
+    }
+  } catch { /* fallback to size only */ }
+  return { t: Date.now(), dir, type, name, len: bytes.length, note, hex: hex(bytes) };
+}
+
+export function createLink({ log, onStatus, onLive, onMessage, onWear, onStep, onFrame }) {
   let device = null, band = null, want = false, busy = false, liveOn = false, timer = null, retry = 0;
   const capture = [];
 
   const record = (dir, bytes) => {
+    const entry = summarizeFrame(dir, bytes);
     if (capture.length >= CAPTURE_MAX) capture.shift();
-    capture.push({ t: Date.now(), dir, type: typeOf(bytes), hex: hex(bytes) });
+    capture.push({ t: entry.t, dir, type: entry.type, hex: entry.hex });
+    onFrame?.(entry);
   };
-  // Unsolicited messages while idle: live reports, workout pushes, anything new.
+
+  // Unsolicited messages while idle: wear status, live reports, workout pushes, anything new.
   const idle = (msg) => {
+    const worn = parseWear(msg);
+    if (worn !== null) { onWear?.(worn); return; }
     const live = parseBasic(msg);
-    if (live) onLive(live);
-    else onMessage({ t: Date.now(), type: typeOf(msg), tree: tree(msg), hex: hex(msg) });
+    if (live) { onLive(live); return; }
+    const wo = parseWorkout(msg);
+    if (wo) { onMessage({ t: Date.now(), type: typeOf(msg), workout: wo, tree: tree(msg), hex: hex(msg) }); return; }
+    onMessage({ t: Date.now(), type: typeOf(msg), tree: tree(msg), hex: hex(msg) });
   };
 
   function startTimer() {
@@ -33,7 +65,7 @@ export function createLink({ log, onStatus, onLive, onMessage }) {
   }
 
   async function open() {
-    band = await openBand(device, log);
+    band = await openBand(device, log, onStep);
     band.onFrame = record;
     band.listen = idle;
     retry = 0;
@@ -45,6 +77,7 @@ export function createLink({ log, onStatus, onLive, onMessage }) {
   function dropped() {
     band = null;
     clearInterval(timer);
+    onStep?.('disconnected');
     onStatus(want ? 'disconnected, reconnecting…' : 'disconnected');
     if (!want) return;
     const delay = Math.min(30000, 1000 * 2 ** retry++);
@@ -54,18 +87,45 @@ export function createLink({ log, onStatus, onLive, onMessage }) {
     }, delay);
   }
 
+  function bindDisconnect(dev) {
+    dev.addEventListener('gattserverdisconnected', () => { log('band disconnected'); dropped(); });
+  }
+
   async function connect() {
     if (!device) {
+      onStep?.('scan');
       device = await requestBand(log);
-      device.addEventListener('gattserverdisconnected', () => { log('band disconnected'); dropped(); });
+      bindDisconnect(device);
     }
     want = true;
     if (!band) await open();
   }
 
+  /** Try reconnecting silently to an already-permitted Noise REP / Luna Band on app open. */
+  async function connectSaved() {
+    if (device || !globalThis.navigator?.bluetooth?.getDevices) return false;
+    const saved = await globalThis.navigator.bluetooth.getDevices().catch(() => []);
+    const match = saved.find((d) => BAND_NAME_PREFIXES.some((p) => (d.name || '').startsWith(p)));
+    if (!match) return false;
+    device = match;
+    bindDisconnect(device);
+    try {
+      await open();
+      want = true;
+      return true;
+    } catch (e) {
+      log(`auto-connect: ${e.message}`);
+      device = null;
+      want = false;
+      onStep?.('idle');
+      return false;
+    }
+  }
+
   async function disconnect() {
     want = false;
     clearInterval(timer);
+    onStep?.('disconnected');
     try { if (liveOn && band) await band.send(LIVE_STOP); } catch { /* link already gone */ }
     device?.gatt.disconnect();
   }
@@ -91,11 +151,6 @@ export function createLink({ log, onStatus, onLive, onMessage }) {
     }
   }
 
-  async function setLive(on) {
-    liveOn = on;
-    if (band && !busy) await band.send(on ? LIVE_START : LIVE_STOP);
-  }
-
   /** Send each read-only GET and keep every reply (raw + tree) for 2 s. */
   const probe = (progress) => exclusive(async (b) => {
     const results = [];
@@ -115,11 +170,17 @@ export function createLink({ log, onStatus, onLive, onMessage }) {
     return results;
   });
 
+  async function setLive(on) {
+    liveOn = on;
+    if (band && !busy) await band.send(on ? LIVE_START : LIVE_STOP);
+  }
+
   return {
-    connect, disconnect, setLive, probe,
+    connect, connectSaved, disconnect, setLive, probe,
     sync: (progress) => exclusive((b) => sync(b, progress)),
     capture,
     get connected() { return !!band; },
     get live() { return liveOn; },
+    get deviceName() { return device?.name ?? null; },
   };
 }

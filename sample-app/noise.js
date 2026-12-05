@@ -1,12 +1,42 @@
-// Noise REP BLE protocol, ported from the reverse-engineered Python client
-// (REA ground/noise-rep/NoiseRep, docs/PROTOCOL.md). Xiaomi-wear-style chunked
-// protobuf over vendor service 16186f00. No auth, no bonding.
-// Read-only: never sends 115 (CONFIRM), so the band keeps its records.
+// Noise REP & Luna Band BLE protocol (shared Model R1 / fw 1.4.4 hardware).
+// Xiaomi-wear-style chunked protobuf over vendor service 16186f00. No auth, no bonding.
+// Read-only: never sends 115 (CONFIRM) or 121 (SPORT CONFIRM), so the band keeps its records.
 
+export const BAND_NAME_PREFIXES = ['Noise', 'Luna', 'LUNA'];
 export const SERVICE = '16186f00-0000-1000-8000-00807f9b34fb';
 export const READ = '16186f01-0000-1000-8000-00807f9b34fb';
 export const WRITE = '16186f02-0000-1000-8000-00807f9b34fb';
 export const ACT = '16186f03-0000-1000-8000-00807f9b34fb';
+
+export const CMD_NAMES = {
+  32: 'GET_DEVICE_INFO',
+  33: 'GET_BATTERY_STATUS',
+  72: 'GET_ALLDAY_SLEEP_CFG',
+  110: 'GET_AUTO_SPORT_LIST',
+  112: 'GET_DATA_INDEX',
+  113: 'REQUEST_SERIES',
+  117: 'GET_SPORT_ID_LIST',
+  122: 'GET_NO_SLEEP_LIST',
+  123: 'DATA_RECEPTION_STATUS',
+  164: 'LIVE_REPORT_CTRL',
+  165: 'REPORT_BASIC_DATA',
+  214: 'GET_HR_MONITOR',
+  232: 'GET_VIBRATION',
+  250: 'GET_SETTING_SUMMARY',
+  320: 'GET_AUTO_WORKOUT_CFG',
+  355: 'SET_RING_SPORT_STATUS',
+  356: 'GET_RING_SPORT_STATUS',
+  363: 'RING_WEAR_SPORT_DATA',
+  420: 'GET_RING_WEAR_STATUS',
+  477: 'GET_TEMP_SETTINGS',
+  752: 'GET_SPO2_MONITOR',
+  755: 'GET_HRV_MONITOR',
+  768: 'GET_MEASURE_FREQ',
+  774: 'GET_AUTO_DETECT_CFG',
+  779: 'GET_SLEEP_STATE',
+  780: 'GET_SLEEP_CFG',
+  4097: 'FILE_INFO_UPDATE',
+};
 
 // ---------- protobuf wire ----------
 function readVarint(buf, pos) {
@@ -422,7 +452,10 @@ const bytesOf = (v) => (v instanceof ArrayBuffer ? new Uint8Array(v.slice(0)) : 
 
 export async function requestBand(log) {
   try {
-    return await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Noise' }], optionalServices: [SERVICE] });
+    return await navigator.bluetooth.requestDevice({
+      filters: BAND_NAME_PREFIXES.map((namePrefix) => ({ namePrefix })),
+      optionalServices: [SERVICE],
+    });
   } catch (e) {
     if (e.name !== 'TypeError' && e.name !== 'NotSupportedError') throw e; // user cancel etc.
     log(`name filter unsupported (${e.message}); showing all devices`);
@@ -431,9 +464,11 @@ export async function requestBand(log) {
 }
 
 /** Open GATT on an already chosen device (also used to reconnect without the picker). */
-export async function openBand(device, log) {
-  log(`connecting ${device.name}`);
+export async function openBand(device, log, onStep = () => {}) {
+  log(`connecting ${device.name || 'band'}`);
+  onStep('gatt');
   const server = await device.gatt.connect();
+  onStep('service');
   const svc = await server.getPrimaryService(SERVICE);
   const chars = {};
   const band = new Band(chars, log);
@@ -442,9 +477,13 @@ export async function openBand(device, log) {
     chars[uuid] = c;
     if (c.properties?.notify !== false) {
       c.addEventListener('characteristicvaluechanged', (e) => band.onNotify(uuid, bytesOf(e.target?.value ?? c.value)));
-      try { await c.startNotifications(); } catch (e) { log(`notify ${uuid.slice(4, 8)}: ${e.message}`); }
+      try {
+        await c.startNotifications();
+        onStep(`notify-${uuid.slice(4, 8)}`);
+      } catch (e) { log(`notify ${uuid.slice(4, 8)}: ${e.message}`); }
     }
   }
+  onStep('ready');
   return band;
 }
 
@@ -466,6 +505,27 @@ export const PROBES = [
 ];
 
 const int = (b, f) => { const v = field(b, f); return typeof v === 'number' ? v : null; };
+/** 420 GET_RING_WEAR_STATUS -> boolean (true = worn, false = off wrist / charging). */
+export function parseWear(p) {
+  if (field(p, 1) !== 420) return null;
+  const mf = sub(p, 12);
+  if (!mf) return null;
+  const v = field(mf, 12);
+  return typeof v === 'number' ? v !== 0 : null;
+}
+
+/** 363 RING_WEAR_SPORT_DATA -> live workout metrics. */
+export function parseWorkout(p) {
+  const t = field(p, 1);
+  if (t !== 363 && t !== 99) return null;
+  const d = sub(p, 8, 5);
+  if (!d) return null;
+  return {
+    at: Date.now(), heart_rate: field(d, 1) ?? 0, calories: field(d, 2) ?? 0,
+    steps: int(d, 3), distance_m: int(d, 4), sport_timestamp: int(d, 5),
+  };
+}
+
 /** 165 REPORT_BASIC_DATA -> SEBasicData (MicroFunction.proto). */
 export function parseBasic(p) {
   if (field(p, 1) !== 165) return null;

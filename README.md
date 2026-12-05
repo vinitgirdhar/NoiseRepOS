@@ -1,24 +1,20 @@
-# NoiseRepOS — Direct Developer Integration Guide for the Noise REP Band
+# NoiseRepOS — Direct Developer Integration Guide for Noise REP Band & Luna Band
 
-Everything any app team (**Bevel**, **Tempo**, recovery/sleep platforms, workout trackers, or custom iOS/Android/React Native/Web/Python apps) needs to **connect directly to the Noise REP Band over Bluetooth Low Energy** and read health, sleep, HRV/RRI, and high-frequency workout sensor streams — **without using NoiseFit or the Noise cloud**.
+Everything any app team (**Bevel**, **Tempo**, recovery/sleep platforms, workout trackers, or custom iOS/Android/React Native/Web/Python apps) needs to **connect directly to the Noise REP Band or Luna Band over Bluetooth Low Energy** and read health, sleep, HRV/RRI, and high-frequency workout sensor streams — **without using NoiseFit or the Noise/Luna cloud**. Both bands share the **exact same hardware (`Model R1`) and BLE protocol (`SEWear`)**.
 
-The reference web PWA that originally prototyped this protocol now lives cleanly inside **[`sample-app/`](./sample-app/)**, while the root repository focuses 100% on **drop-in SDKs, protocol specs, schemas, and real hardware captures**.
+The standalone Web Bluetooth developer testing app lives inside **[`sample-app/`](./sample-app/)**, while the root repository focuses on **drop-in SDKs, protocol specs, schemas, and real hardware captures**.
 
 ---
 
 ## Hardware & Protocol at a Glance
 
-| Black Edition | Orange Edition |
-|---|---|
-| ![Noise REP Band Black](./developer/NoiseRep%20photos/noiserep-band-black.png) | ![Noise REP Band Orange](./developer/NoiseRep%20photos/noiserep-band-orange.png) |
-
 | Property | Verified Value | Status |
 |---|---|---|
-| **Device Name / Family** | `Noise_REP_<4-HEX-MAC>` (`Model R1`, firmware `1.4.4`, NoiseFit `LUNA_BAND`) | `[HW-VERIFIED]` + `[APK-CONFIRMED]` |
+| **Supported Bands / Family** | **Noise REP Band** & **Luna Band** — identical hardware & protocol (`Noise_REP_<4-HEX-MAC>` / `Luna*` / `LUNA*`, `Model R1`, firmware `1.4.4`, NoiseFit `LUNA_BAND`) | `[HW-VERIFIED]` + `[APK-CONFIRMED]` |
 | **GATT Service UUID** | `16186f00-0000-1000-8000-00807f9b34fb` *(vendor base `807f`, **not** SIG `805f`)* | `[HW-VERIFIED]` |
 | **GATT Characteristics** | `6f01` (replies + live/RRI pushes + app ACKs), `6f02` (commands + band ACKs), `6f03` (post-workout binary `0x88`/`0x89`), `6f04` (OTA), `6f05` (aux) | `[HW-VERIFIED]` (`6f01–6f03`) + `[LOG-OBSERVED]` |
 | **Pairing / Security** | Zero OS bonding / zero iOS PIN popup (cleartext GATT). App bind auth (`16..19`) is optional on fw `1.4.4` | `[HW-VERIFIED]` |
-| **Radio Concurrency** | **One active BLE central at a time.** Users must force-close NoiseFit before your app connects | `[HW-VERIFIED]` |
+| **Radio Concurrency** | **One active BLE central at a time.** Users must force-close NoiseFit (or the official Luna companion app) before your app connects | `[HW-VERIFIED]` |
 | **Wire Codec** | Chunked LE framing (`<= 242 B` payload) + Protobuf 2 `SEWear` (`developer/proto/*.proto`) | `[HW-VERIFIED]` |
 | **Supported Data** | Steps/Distance/Calories (`0`), 30s HR + RHR (`2`), SpO2 (`4`), Skin Temp (`8`), Standing (`11`), Movement (`14`), GoMore Sleep & Stages (`15`), Naps (`16`), Health Score (`17`), Resp Rate (`19`), Auto Workouts (`20`), Body Battery (`21`), Stress (`22`), Band Battery (`23`), Sleep HRV (`27`), Passive Live (`164`/`165`), Multi-Workout Fast PPG (`355`→`363`+`6f03`), 1 Hz RRI (`4097`) | `[HW-VERIFIED]` + `[LOG-OBSERVED]` |
 
@@ -34,7 +30,7 @@ Pick the integration path that fits your stack:
 | **2. TypeScript / React Native / Web SDK** | **React Native (`react-native-ble-plx`)**, Expo, Electron, Web BLE, Node | **[`developer/sdk/typescript/`](./developer/sdk/typescript/)** | Zero | Transport + Protobuf codec + `NoiseRepClient` + adapters (`WebBluetoothAdapter`, `ReactNativeBlePlxAdapter`) + TRIMP Strain / Malik RMSSD HRV / Sleep / Recovery analytics |
 | **3. Build Your Own Native Stack** | **Kotlin / Android**, **Flutter / Dart**, **C++**, **Rust**, **Go** | **[`developer/docs/`](./developer/docs/)** + **[`developer/proto/`](./developer/proto/)** | None | Step-by-step copyable pseudocode ([`ALGORITHMS.md`](./developer/docs/ALGORITHMS.md)), byte-level wire spec ([`PROTOCOL_SPEC.md`](./developer/docs/PROTOCOL_SPEC.md)), platform BLE gotchas ([`BLE_STRATEGY.md`](./developer/docs/BLE_STRATEGY.md)), safety rules, and 18 `.proto` files |
 | **4. Python CLI & Validation Client** | Prototyping, desktop tools, CI hardware verification | **[`developer/sdk/python/noiserep_client.py`](./developer/sdk/python/noiserep_client.py)** | `bleak` (for live BLE) | Single-file reference CLI supporting `sync`, `live`, and `workout --sport ...` plus offline decoders |
-| **5. Reference Sample Web App (PWA)** | Live UI/UX reference & interactive BLE debugging in browser | **[`sample-app/`](./sample-app/)** | None | Full offline-first health app with Web Bluetooth link, Readiness/Strain/Sleep UI, probe button, and raw frame capture export |
+| **5. Developer BLE Testing App (PWA)** | Direct BLE connection, protocol step inspector & band data viewer (website, web app, Android Chrome) | **[`sample-app/`](./sample-app/)** | None | Connects directly to Noise REP & Luna Band over Web Bluetooth, visualizes all synced/live band metrics, and shows a short technical protocol summary + frame export |
 
 ---
 
@@ -56,9 +52,8 @@ NoiseRepOS/
 │   │   └── python/              ← `noiserep_client.py`
 │   ├── proto/                   ← 18 .proto files recovered from NoiseFit APK (`Wear.proto`, `Fitness.proto`, `Sporting.proto`, ...)
 │   ├── official app logs/       ← Sanitized NoiseFit iOS BLE captures (incl. Walking workout + firmware logs)
-│   ├── NoiseRep photos/         ← Official black & orange band photos
 │   └── tests/                   ← Cross-language SDK tests & workout/history `.bin` fixtures
-├── sample-app/                  ← Complete standalone Web Bluetooth reference sample PWA (moved out of root)
+├── sample-app/                  ← Developer BLE Testing Web App / PWA (Visual + Short Technical band data viewer)
 └── tests/
     ├── *.test.mjs               ← Sample app unit & integration suite (`npm test`)
     └── fixtures/
@@ -68,10 +63,10 @@ NoiseRepOS/
 
 ---
 
-## How an App (e.g., Bevel or Tempo) Connects Directly to Noise REP
+## How an App (e.g., Bevel or Tempo) Connects Directly to Noise REP & Luna Band
 
 ### 1. Discover & Connect Without Relying on MAC Addresses
-- **iOS (`CoreBluetooth`) hides MAC addresses.** Scan with `scanForPeripherals(withServices: nil)` (the band does not include `16186f00` in every advertising packet) and match peripheral names starting with **`Noise_REP_`**.
+- **iOS (`CoreBluetooth`) hides MAC addresses.** Scan with `scanForPeripherals(withServices: nil)` (the band does not include `16186f00` in every advertising packet) and match peripheral names starting with **`Noise_REP_`** or **`Luna`** / **`LUNA`**.
 - Persist the peripheral UUID locally and call `retrievePeripherals(withIdentifiers: [uuid])` on reconnect (and pass `CBCentralManagerOptionRestoreIdentifierKey` + `UIBackgroundModes = ["bluetooth-central"]` for background wakes on iPhone).
 - **Android:** Request ATT MTU **`247`** right after connecting (`gatt.requestMtu(247)`), otherwise writes stay capped at 20 bytes and fail.
 - **Ignore standard Heart Rate Service (`0x180D`).** Discover service **`16186f00-0000-1000-8000-00807f9b34fb`** and **sequentially** enable Notify (`0x2902` CCCD) on:
@@ -79,7 +74,7 @@ NoiseRepOS/
   2. `16186f02-0000-1000-8000-00807f9b34fb` (command writes + transfer ACKs)
   3. `16186f03-0000-1000-8000-00807f9b34fb` (post-workout `0x88`/`0x89` detail blocks)
 
-> **CRITICAL:** Force-close **NoiseFit** before connecting — the Noise REP Band refuses connections when NoiseFit holds a background handle (1-central firmware limit).
+> **CRITICAL:** Force-close **NoiseFit** (or the official Luna companion app) before connecting — the Noise REP / Luna Band refuses connections when the official app holds a background handle (1-central firmware limit).
 
 ### 2. Chunked Transport & 64-Bit Protobuf Framing
 Unchunked writes are ignored. Every GATT operation (`Write` or `ACK`) must go through a **single serialized FIFO write queue**:
@@ -115,7 +110,7 @@ let sync = try await manager.syncHistory()
 
 ### 4. Live Tracking & Multi-Workout Sensor Mode (Tempo-Style Integration)
 
-Noise REP supports two live sensor modes:
+Noise REP & Luna Band support two live sensor modes:
 
 - **Passive Live Telemetry (`164 START` → `165 SEBasicData`):**
   Write `08 a4 01 62 02 18 00` to stream steps, calories, HR, SpO2, stress, and battery whenever values change, and keep the link alive every `10 s` with `420` (`08 a4 03`) or `164 START`.
@@ -179,7 +174,7 @@ python developer/tests/verify_python.py
 # TypeScript offline analytics example (Strain, HRV RMSSD, Resting HR, Recovery)
 node developer/sdk/typescript/examples/quickstart.mjs
 
-# Reference Web Sample App tests (`sample-app/` modules)
+# Developer BLE Testing App & protocol tests (`sample-app/` modules)
 npm test
 ```
 

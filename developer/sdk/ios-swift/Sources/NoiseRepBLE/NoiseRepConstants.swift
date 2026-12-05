@@ -3,6 +3,7 @@ import Foundation
 
 public enum NoiseRepUUIDs {
     public static let bandNamePrefix = "Noise_REP_"
+    public static let bandNamePrefixes = ["Noise_REP_", "Luna", "LUNA"]
 
     /// Vendor GATT service (note base 00807f, not Bluetooth SIG 00805f).
     public static let service = CBUUID(string: "16186f00-0000-1000-8000-00807f9b34fb")

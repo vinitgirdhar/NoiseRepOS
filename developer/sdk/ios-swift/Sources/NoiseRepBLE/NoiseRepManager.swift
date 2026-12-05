@@ -557,7 +557,7 @@ extension NoiseRepManager: CBCentralManagerDelegate {
         rssi RSSI: NSNumber
     ) {
         let localName = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name ?? ""
-        guard localName.hasPrefix(NoiseRepUUIDs.bandNamePrefix) else { return }
+        guard NoiseRepUUIDs.bandNamePrefixes.contains(where: { localName.hasPrefix($0) }) else { return }
 
         central.stopScan()
         self.peripheral = peripheral

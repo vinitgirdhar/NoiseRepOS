@@ -1,6 +1,8 @@
-// Protocol constants verified on Noise REP (R1, fw 1.4.4) and NoiseFit APK (Apricot / SEWear).
+// Protocol constants verified on Noise REP / Luna Band (R1, fw 1.4.4) and NoiseFit APK (Apricot / SEWear).
 
 export const BAND_NAME_PREFIX = 'Noise_REP_';
+export const BAND_NAME_PREFIXES = ['Noise_REP_', 'Luna', 'LUNA'] as const;
+export const WEB_BLE_NAME_PREFIXES = ['Noise', 'Luna', 'LUNA'] as const;
 
 /** Primary GATT service UUID (note vendor base 00807f, NOT Bluetooth SIG 00805f). */
 export const SERVICE_UUID = '16186f00-0000-1000-8000-00807f9b34fb';

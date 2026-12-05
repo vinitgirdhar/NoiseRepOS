@@ -2,5 +2,5 @@
   "name": "noiserep-sync",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test tests/noise.test.mjs tests/vitals.test.mjs tests/link.test.mjs tests/scores.test.mjs tests/screens.test.mjs" }
+  "scripts": { "test": "node --test tests/noise.test.mjs tests/link.test.mjs tests/app.test.mjs" }
 }

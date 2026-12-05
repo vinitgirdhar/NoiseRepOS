@@ -1,4 +1,4 @@
-import { BAND_NAME_PREFIX, NOTIFY_CHAR_UUIDS, SERVICE_UUID } from '../constants.ts';
+import { NOTIFY_CHAR_UUIDS, SERVICE_UUID, WEB_BLE_NAME_PREFIXES } from '../constants.ts';
 import type { BleTransportAdapter, DisconnectHandler, NotifyHandler } from '../transport.ts';
 
 interface WebBtCharacteristic {
@@ -63,7 +63,7 @@ export class WebBluetoothAdapter implements BleTransportAdapter {
     if (!this.device) {
       try {
         this.device = await navBt.requestDevice({
-          filters: [{ namePrefix: BAND_NAME_PREFIX }],
+          filters: WEB_BLE_NAME_PREFIXES.map((namePrefix) => ({ namePrefix })),
           optionalServices: [SERVICE_UUID],
         });
       } catch (err) {

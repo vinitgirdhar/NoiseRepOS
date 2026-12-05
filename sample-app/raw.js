@@ -1,52 +1,119 @@
-// Device screen: raw per-day records (technical view, kept for debugging).
+// Short Technical Protocol view: concise protocol connection spec, metric ledger,
+// file summary, and compact live TX/RX frame feed for developers.
+import { dayRecords, sampleStats } from './store.js';
 import { esc, hm } from './ui.js';
-
-// Zeros are "no reading" on this band, never real values.
-function stats(samples) {
-  const v = (samples || []).filter((x) => x > 0);
-  if (!v.length) return null;
-  const avg = v.reduce((a, b) => a + b, 0) / v.length;
-  return { min: Math.min(...v), avg: Math.round(avg * 10) / 10, max: Math.max(...v), n: v.length };
-}
-const t = (iso) => new Date(iso).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
-
-function row(rec) {
-  const name = esc(rec.name);
-  if (rec.metric === 0) {
-    const x = rec.totals || {};
-    return `<tr><td>Steps</td><td><b>${x.steps ?? '–'}</b></td></tr>
-      <tr><td>Distance</td><td>${x.distance_m != null ? (x.distance_m / 1000).toFixed(2) + ' km' : '–'}</td></tr>
-      <tr><td>Calories (total / active)</td><td>${x.calories ?? '–'} / ${x.active_calories ?? '–'} kcal</td></tr>
-      <tr><td>Steps by hour</td><td class="small">${(rec.channels?.steps || []).join(' ')}</td></tr>`;
-  }
-  if (rec.metric === 15) {
-    const s = rec.sleep;
-    if (!s) return `<tr><td>Sleep</td><td>none recorded</td></tr>`;
-    return `<tr><td>Sleep</td><td><b>${hm(s.total_min)}</b> · ${t(s.bedtime)} → ${t(s.wake)}<br>
-      deep ${hm(s.deep_min)} · light ${hm(s.light_min)} · REM ${hm(s.rem_min)} · awake ${hm(s.awake_min)}<br>
-      score ${s.score ?? '–'} · efficiency ${s.efficiency ?? '–'} · latency ${hm(s.latency_min)}</td></tr>`;
-  }
-  if (rec.metric === 16) return rec.naps.map((n) => `<tr><td>Nap</td><td>${t(n.start)} → ${t(n.end)} (${hm(n.total_min)})</td></tr>`).join('');
-  if (rec.metric === 20) {
-    if (!rec.workouts.length) return `<tr><td>Workouts</td><td>none</td></tr>`;
-    return rec.workouts.map((w) => `<tr><td>Workout: ${esc(w.kind)}</td><td>${t(w.start)} · ${w.duration_s != null ? Math.round(w.duration_s / 60) + ' min' : '–'} · ${w.steps ?? '–'} steps · ${w.kcal ?? '–'} kcal · ${esc(w.level ?? '')}</td></tr>`).join('');
-  }
-  if (rec.metric === 17) return `<tr><td>Health score</td><td>${rec.health_score ?? '–'} · sedentary ${hm(rec.sedentary_min)}</td></tr>`;
-  const s = stats(rec.samples);
-  const extra = rec.resting_hr ? ` · resting ${rec.resting_hr}` : '';
-  if (!s) return `<tr><td>${name}</td><td class="muted">no readings${rec.raw_hex ? ' (raw kept)' : ''}</td></tr>`;
-  return `<tr><td>${name}</td><td>avg <b>${s.avg}</b> · min ${s.min} · max ${s.max}${extra} <span class="muted">(${s.n} readings${rec.interval_s ? `, every ${rec.interval_s / 60} min` : ''})</span></td></tr>`;
-}
 
 const ORDER = [0, 15, 16, 2, 27, 21, 22, 4, 19, 8, 17, 20, 14, 18, 11, 12, 23, 25, 26];
 
-export function renderRaw(h) {
-  const byDay = {};
-  for (const r of Object.values(h.records)) (byDay[r.date.slice(0, 10)] ||= []).push(r);
-  return Object.keys(byDay).sort().reverse().map((day) => {
-    const recs = byDay[day].sort((a, b) => ORDER.indexOf(a.metric) - ORDER.indexOf(b.metric));
-    return `<h2>${esc(day)}</h2><table>${recs.map(row).join('')}</table>`;
-  }).join('') || '<p class="muted">Nothing synced yet.</p>';
+const WIRE_FORMAT = {
+  0: 'SEDailyData · 24×u16 BE',
+  2: 'f9→f3 · u8 @ 30s + rhr f6',
+  4: 'f9→f3 · u8 @ 5m',
+  8: 'f9→f3 · u16 BE × 0.01°C',
+  11: 'f9→f3 · u8 @ 1h',
+  12: 'f9→f3 · u8 @ 1h',
+  14: 'f9→f2 · u8 @ 5m',
+  15: 'SERingSleepResultData',
+  16: 'SERingSleepNapData',
+  17: 'SERingHealthScoreData',
+  18: 'f9→f2 · u8 @ 5m',
+  19: 'f9→f2 · u8 @ 5m',
+  20: 'SEAutoActiveSportData',
+  21: 'f9→f3 · u8 @ 15m',
+  22: 'f9→f3 · u8 @ 5m',
+  23: 'f9→f3 · u8 @ 1h',
+  27: 'f9→f2 · u8 @ 30s',
+};
+
+function shortSummary(rec) {
+  if (rec.metric === 0) {
+    const t = rec.totals || {};
+    return `steps=${t.steps ?? '–'} · dist=${t.distance_m ?? '–'}m · kcal=${t.calories ?? '–'} (active ${t.active_calories ?? '–'})`;
+  }
+  if (rec.metric === 15) {
+    const s = rec.sleep;
+    if (!s) return 'exsit_sleep=0 (empty)';
+    return `${hm(s.total_min)} · score=${s.score ?? '–'} · eff=${s.efficiency ?? '–'}% · D=${hm(s.deep_min)} L=${hm(s.light_min)} R=${hm(s.rem_min)} · ${s.stages?.length ?? 0} stages`;
+  }
+  if (rec.metric === 16) return `${rec.naps?.length ?? 0} nap(s)`;
+  if (rec.metric === 20) {
+    if (!rec.workouts?.length) return '0 workouts';
+    return rec.workouts.map((w) => `${w.kind} ${w.duration_s ?? 0}s (${w.steps ?? 0} steps)`).join('; ');
+  }
+  if (rec.metric === 17) return `score=${rec.health_score ?? '–'} · sedentary=${hm(rec.sedentary_min)}`;
+  const s = sampleStats(rec.samples, rec.metric === 8 ? 65535 : 255);
+  if (!s) return `0/${rec.samples?.length ?? 0} valid`;
+  const rhr = rec.resting_hr ? ` · rhr=${rec.resting_hr}` : '';
+  const cad = rec.interval_s ? `@${rec.interval_s}s` : '';
+  return `${s.count}/${s.total} ${cad} · min=${s.min} avg=${s.avg} max=${s.max}${rhr}`;
 }
 
-export const fileList = (h) => Object.values(h.files).map((f) => `<li>${esc(f.name)} <span class="muted">${f.size} B, ${f.chunks ?? '?'} chunks${f.complete === false ? ' (INCOMPLETE)' : ''}${f.beats != null ? `, ${f.beats} beats` : ''}</span></li>`).join('') || '<li class="muted">none</li>';
+/** Concise protocol connection overview for developers. */
+export function renderProtocolSummary({ connected, deviceName, live, frameCount }) {
+  return `<section class="card panel tech-spec">
+    <div class="panel-head"><h3>Protocol Connection Summary</h3><span class="tech-tag">${connected ? 'BLE ACTIVE' : 'IDLE'} · ${frameCount} frames</span></div>
+    <div class="spec-grid">
+      <div><small>Bands & Scan Filters</small><code>Noise_REP_* / Luna* / LUNA* (R1)</code></div>
+      <div><small>GATT Service (807f)</small><code>16186f00-0000-1000-8000-00807f9b34fb</code></div>
+      <div><small>Characteristics</small><code>6f01 Notify/ACK · 6f02 Cmd/ACK · 6f03 Sport</code></div>
+      <div><small>Transport Framing</small><code>[00 00 00 00 n] ↔ [00 00 01 01/00] · ≤242 B</code></div>
+      <div><small>Active Link / Auth</small><code>${esc(deviceName || 'Unpaired')} · Cleartext (No PIN) · ${live ? '164 Live ON' : '420 10s Poll'}</code></div>
+      <div><small>Safety Policy</small><code>Read-Only (115 & 121 confirm never sent)</code></div>
+    </div>
+  </section>`;
+}
+
+/** Short Technical Format view: compact per-command ledger + files + live short frame trace. */
+export function renderShortTech(history, day, frames = [], live = null) {
+  const recs = Object.values(dayRecords(history, day))
+    .sort((a, b) => ORDER.indexOf(a.metric) - ORDER.indexOf(b.metric));
+  const files = Object.values(history.files || {});
+
+  const liveRow = live ? `<div class="tech-live">
+    <code>cmd=165 SEBasicData</code>
+    <span>steps=${live.steps ?? '–'} · hr=${live.heart_rate ?? '–'} · spo2=${live.spo2 ?? '–'} · stress=${live.stress ?? '–'} · kcal=${live.calories ?? '–'} · batt=${live.battery ?? '–'}%</span>
+  </div>` : '';
+
+  const rows = recs.map((r) => `<tr>
+    <td><code>113 m=${r.metric}</code></td>
+    <td>${esc(r.name)}</td>
+    <td class="muted">${esc(WIRE_FORMAT[r.metric] || `u8 @ ${r.interval_s || '?'}s`)}</td>
+    <td>${esc(shortSummary(r))}</td>
+  </tr>`).join('');
+
+  const fileRows = files.map((f) => `<tr>
+    <td><code>4097</code></td>
+    <td>${esc(f.name)}</td>
+    <td class="muted">${f.chunks ?? '?'} chunks · ${f.size} B · ${f.complete ? 'complete' : 'incomplete'}</td>
+    <td>${f.beats != null ? `${f.beats} beats (u16 LE 1 Hz)` : 'binary blob'}</td>
+  </tr>`).join('');
+
+  const frameLines = frames.slice(0, 25).map((f) => {
+    const t = new Date(f.t).toLocaleTimeString([], { hour12: false });
+    return `<div class="fline ${f.dir}"><b>${t}</b> <em>${f.dir.toUpperCase()}</em> <code>${esc(f.name)} (${f.type ?? '?'})</code> <span>${esc(f.note)}</span></div>`;
+  }).join('') || '<p class="muted small">No BLE frames exchanged yet in this session.</p>';
+
+  return `<section class="card panel">
+    <div class="panel-head"><h3>Short Technical Data Summary</h3><small class="muted">${esc(day || 'No day')}</small></div>
+    ${liveRow}
+    ${(rows || fileRows)
+      ? `<div class="table-wrap"><table class="tech-table">
+          <thead><tr><th>Cmd</th><th>Metric / File</th><th>Wire Format</th><th>Short Decoded Summary</th></tr></thead>
+          <tbody>${rows}${fileRows}</tbody>
+        </table></div>`
+      : '<p class="muted small">No synced records yet.</p>'}
+  </section>
+  <section class="card panel">
+    <div class="panel-head"><h3>Short Live Packet Trace</h3><small class="muted">Latest ${Math.min(frames.length, 25)} frames</small></div>
+    <div class="trace-list">${frameLines}</div>
+  </section>`;
+}
+
+export const renderRaw = (h) => {
+  const days = [...new Set(Object.values(h.records || {}).map((r) => r.date.slice(0, 10)))].sort().reverse();
+  return days[0] ? renderShortTech(h, days[0], []) : '<p class="muted">Nothing synced yet.</p>';
+};
+
+export const fileList = (h) => Object.values(h.files || {})
+  .map((f) => `<li>${esc(f.name)} <span class="muted">${f.size} B, ${f.chunks ?? '?'} chunks${f.complete === false ? ' (INCOMPLETE)' : ''}${f.beats != null ? `, ${f.beats} beats` : ''}</span></li>`)
+  .join('') || '<li class="muted">none</li>';

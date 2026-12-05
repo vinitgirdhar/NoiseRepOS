@@ -16,7 +16,7 @@ When an iPhone (via native **CoreBluetooth**) communicates with the Noise REP Ba
 - **iPhone Privacy Rule:** Apple's `CoreBluetooth` **hides the hardware BLE MAC address** and assigns each paired/discovered accessory an app-local `CBPeripheral.identifier` (`UUID`).
 - **How to identify the band on iPhone:**
   1. Scan with `centralManager.scanForPeripherals(withServices: nil)` (because the band does not always put `16186f00` in every primary advertising PDU `[HW-VERIFIED]`).
-  2. Filter `advertisementData[CBAdvertisementDataLocalNameKey]` (or `peripheral.name`) for prefix **`"Noise_REP_"`** (the last 4 characters match the last 4 hex characters of the real MAC, e.g. `Noise_REP_A1B2`).
+  2. Filter `advertisementData[CBAdvertisementDataLocalNameKey]` (or `peripheral.name`) for prefixes **`"Noise_REP_"`**, **`"Luna"`**, or **`"LUNA"`** (both Noise REP Band and Luna Band share identical hardware & BLE protocol; on Noise REP the last 4 characters match the last 4 hex characters of the real MAC, e.g. `Noise_REP_A1B2`).
   3. Optionally inspect `advertisementData[CBAdvertisementDataServiceDataKey][CBUUID(string: "0000fe78-0000-1000-8000-00807f9b34fb")]`: bytes `[6..7]` (u16 LE `50000` = DFU mode) and `[8..10]` = firmware `vA.B.C` `[APK-CONFIRMED]`.
   4. Persist `peripheral.identifier.uuidString` locally. On subsequent launches/reconnects, call **`centralManager.retrievePeripherals(withIdentifiers: [savedUUID])`** first so CoreBluetooth connects directly without needing the band's name advertisement `[APK-CONFIRMED]`.
   5. Once `GET_DEVICE_INFO` (`32`) replies, read `field 4 -> 1 -> field 3` for the actual ASCII MAC address if your app needs to log or match it with NoiseFit.
