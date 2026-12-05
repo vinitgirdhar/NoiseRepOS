@@ -18,10 +18,14 @@ export const CMD_NAMES = {
   117: 'GET_SPORT_ID_LIST',
   122: 'GET_NO_SLEEP_LIST',
   123: 'DATA_RECEPTION_STATUS',
+  126: 'GET_IS_AUTO_SPORTING',
   164: 'LIVE_REPORT_CTRL',
   165: 'REPORT_BASIC_DATA',
+  208: 'GET_WRIST_SCREEN',
   214: 'GET_HR_MONITOR',
+  220: 'GET_CLOCK_LIST',
   232: 'GET_VIBRATION',
+  247: 'GET_SCREEN_SETTING',
   250: 'GET_SETTING_SUMMARY',
   320: 'GET_AUTO_WORKOUT_CFG',
   355: 'SET_RING_SPORT_STATUS',
@@ -29,8 +33,12 @@ export const CMD_NAMES = {
   363: 'RING_WEAR_SPORT_DATA',
   420: 'GET_RING_WEAR_STATUS',
   477: 'GET_TEMP_SETTINGS',
+  489: 'GET_SLEEP_MODE',
+  492: 'GET_PRESSURE_MODE',
+  727: 'GET_VIBRATION_TIME',
   752: 'GET_SPO2_MONITOR',
   755: 'GET_HRV_MONITOR',
+  766: 'GET_LOWPOWER_REMINDER',
   768: 'GET_MEASURE_FREQ',
   774: 'GET_AUTO_DETECT_CFG',
   779: 'GET_SLEEP_STATE',
@@ -219,7 +227,23 @@ export function decodePayload(p) {
   if (type === 32) {
     const di = sub(p, 4, 1);
     if (!di) throw new Error('no device info');
-    return { kind: 'device', firmware: ascii(field(di, 1)), serial: ascii(field(di, 2)), mac: ascii(field(di, 3)), model: ascii(field(di, 4)) };
+    const bat = sub(di, 5);
+    return {
+      kind: 'device',
+      firmware: ascii(field(di, 1)),
+      serial: ascii(field(di, 2)),
+      mac: ascii(field(di, 3)),
+      model: ascii(field(di, 4)),
+      battery: bat ? (field(bat, 1) ?? null) : null,
+      sports_icon_protocol: field(di, 7) ?? null,
+      last_disconnect_reason: field(di, 8) ?? null,
+      last_disconnect_timestamp: field(di, 9) ?? null,
+    };
+  }
+  if (type === 117) {
+    const f9 = sub(p, 9);
+    const raw = f9 ? field(f9, 3) : null;
+    return { kind: 'sport_ids', type, entries: isBytes(raw) ? parseSportIds(raw) : [] };
   }
   if (type === 112) {
     const c = sub(p, 9, 2);
@@ -371,12 +395,13 @@ export async function sync(band, onProgress = () => {}, fileWaitMs = 12000, file
   let step = { done: 0, total: 0 };
   const progress = (text, info = {}) => onProgress(text, { startedAt, filesCapMs, ...step, ...info });
   // other: raw replies with no decoder yet (workout list 117, controls, unknown types)
-  const out = { device: null, index: [], records: [], files: [], other: [], unknown: [] };
+  const out = { device: null, index: [], records: [], files: [], sportIds: [], other: [], unknown: [] };
   const chunks = [];
   const take = (d, reply, label) => {
     if (d.kind === 'device') out.device = d;
     else if (d.kind === 'index') out.index = d.records;
     else if (d.kind === 'fitness') out.records.push(d);
+    else if (d.kind === 'sport_ids') out.sportIds = d.entries;
     else if (d.kind === 'file') {
       chunks.push({ name: d.name, flag: d.flag, bytes: d.bytes });
       const bytes = chunks.reduce((n, c) => n + c.bytes.length, 0);
@@ -497,12 +522,144 @@ export const PROBES = [
   [33, 'battery status'], [34, 'last disconnect reason'], [70, 'user profile'],
   [72, 'GoMore all-day sleep config'], [320, 'GoMore auto workout config'], [780, 'sleep config'],
   [779, 'sleep state'], [422, 'sleep status'], [420, 'wear status'], [96, 'sport status'],
-  [356, 'ring sport status'], [110, 'auto sport data list'], [122, 'fitness no-sleep type list'],
-  [214, 'heart rate monitor'], [730, 'real-time HR settings'], [752, 'SpO2 monitor'],
-  [755, 'HRV monitor'], [477, 'continuous body temperature'], [498, 'continuous SpO2 settings'],
-  [768, 'data measure frequency'], [774, 'auto detection config'], [250, 'settings summary'],
-  [232, 'vibration intensity'],
+  [356, 'ring sport status'], [110, 'auto sport data list'], [126, 'auto sport active state'],
+  [122, 'fitness no-sleep type list'], [214, 'heart rate monitor'], [730, 'real-time HR settings'],
+  [752, 'SpO2 monitor'], [755, 'HRV monitor'], [477, 'continuous body temperature'],
+  [498, 'continuous SpO2 settings'], [768, 'data measure frequency'], [774, 'auto detection config'],
+  [250, 'settings summary'], [232, 'vibration intensity'], [727, 'vibration duration'],
+  [220, 'alarm clock list'], [247, 'screen & double-tap setting'], [208, 'wrist screen sensitivity'],
+  [489, 'sleep mode'], [492, 'stress/pressure mode'], [766, 'low-power reminder'],
 ];
+
+/** Parse concatenated 7-byte sport IDs returned in 117 (`f9->f3`). */
+export function parseSportIds(raw) {
+  if (!isBytes(raw) || raw.length < 7) return [];
+  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const out = [];
+  for (let off = 0; off + 7 <= raw.length; off += 7) {
+    const low = raw[off + 6] & 0x0f;
+    out.push({
+      timestamp: dv.getUint32(off, true),
+      tz_quarters: dv.getInt8(off + 4),
+      version: raw[off + 5],
+      flags: raw[off + 6],
+      kind: low === 0x08 ? 'points' : low === 0x09 ? 'report' : 'unknown',
+      hex: hex(raw.subarray(off, off + 7)).replaceAll(' ', ''),
+    });
+  }
+  return out;
+}
+
+/** Decode 355/356 (`SERingSportStatusData`, `f8->f10`). */
+export function parseSportStatus(p) {
+  const t = field(p, 1);
+  if (t !== 355 && t !== 356) return null;
+  const d = sub(p, 8, 10);
+  if (!d) return null;
+  return {
+    is_sport_no_sync: !!field(d, 1, 0),
+    is_sport_ing: !!field(d, 2, 0),
+    end_status: field(d, 3, 0),
+    sport_status: field(d, 4, 0),
+    start_status: field(d, 5, 0),
+    sport_type: field(d, 6, 0),
+    start_timestamp: field(d, 7, 0),
+    duration_s: field(d, 8, 0),
+  };
+}
+
+/** Decode one read-only probe entry into { supported, summary } from raw reply tree/bytes. */
+export function decodeProbeEntry(probe) {
+  const r = probe?.replies?.[0];
+  if (!r) return { supported: false, reason: 'timeout / no reply', summary: 'no reply' };
+  if (r.error) return { supported: false, reason: r.error, summary: r.error };
+  const flat = JSON.stringify(r.tree || '');
+  if (flat.includes('[100,1]')) return { supported: false, reason: 'NOT_SUPPORT', summary: 'NOT_SUPPORT (err 1)' };
+  if (flat.includes('[100,')) return { supported: false, reason: 'error_code', summary: `status ${flat}` };
+
+  const rawBytes = typeof r.hex === 'string' && r.hex.trim()
+    ? Uint8Array.from(r.hex.trim().split(/\s+/).map((x) => parseInt(x, 16)))
+    : null;
+  const id = probe.id;
+  if (rawBytes) {
+    if (id === 33) {
+      const b = sub(rawBytes, 4, 2);
+      if (b) return { supported: true, summary: `${field(b, 1, '–')}% (charge=${field(b, 2, 0)})` };
+    }
+    if (id === 34) {
+      const d = sub(rawBytes, 4);
+      if (d) return { supported: true, summary: `reason=${field(d, 8, flat)}`, raw: flat };
+    }
+    if (id === 232) {
+      const m = sub(rawBytes, 15);
+      const lvl = m ? field(m, 9) : null;
+      if (lvl != null) return { supported: true, summary: lvl === 3 ? 'Off' : `Level ${lvl + 1} (enum ${lvl})` };
+    }
+    if (id === 727) {
+      const m = sub(rawBytes, 15);
+      const dur = m ? field(m, 37) : null;
+      if (dur != null) return { supported: true, summary: `duration=${dur} ms/units` };
+    }
+    if (id === 247) {
+      const s = sub(rawBytes, 15, 14);
+      if (s) {
+        return {
+          supported: true,
+          summary: `double-tap=${field(s, 4, 0) ? 'ON' : 'OFF'} · brightness=${field(s, 1, '–')} · screen=${field(s, 3, '–')}s · aod=${field(s, 2, 0) ? 'ON' : 'OFF'}`,
+          doubleTap: !!field(s, 4, 0),
+        };
+      }
+    }
+    if (id === 220) {
+      const list = sub(rawBytes, 15, 5);
+      const items = list ? fieldAll(list, 1) : [];
+      const maxC = list ? field(list, 2) : null;
+      const desc = items.map((it) => {
+        const d = sub(it, 2);
+        const tm = d ? sub(d, 1) : null;
+        return tm ? `${String(field(tm, 1, 0)).padStart(2, '0')}:${String(field(tm, 2, 0)).padStart(2, '0')} (${field(d, 3, 0) ? 'ON' : 'OFF'})` : 'alarm';
+      }).join(', ');
+      return { supported: true, count: items.length, max: maxC ?? null, summary: `${items.length} alarm(s)${maxC != null ? ` / max ${maxC}` : ''}${desc ? `: ${desc}` : ''}` };
+    }
+    if (id === 208) {
+      const w = sub(rawBytes, 15, 1);
+      if (w) return { supported: true, summary: `mode=${field(w, 1, 0)} · sensitivity=${field(w, 4, '–')}` };
+    }
+    if (id === 356) {
+      const st = parseSportStatus(rawBytes);
+      if (st) return { supported: true, summary: `active=${st.is_sport_ing ? 'yes' : 'no'} · unsynced=${st.is_sport_no_sync ? 'yes' : 'no'} · dur=${st.duration_s}s` };
+    }
+    if (id === 752) {
+      const sp = sub(rawBytes, 15, 50);
+      if (sp) return { supported: true, summary: `mode=${field(sp, 1, 0) === 0 ? 'AUTO' : 'OFF'} · warn=${field(sp, 3, 0) ? 'ON' : 'OFF'} · thresh=${field(sp, 4, '–')}%` };
+    }
+    if (id === 72) {
+      const sl = sub(rawBytes, 6, 7);
+      if (sl) return { supported: true, summary: `all-day=${field(sl, 1, 0) ? 'ON' : 'OFF'}` };
+    }
+    if (id === 320) {
+      const aw = sub(rawBytes, 6, 8);
+      if (aw) return { supported: true, summary: `auto-sport=${field(aw, 1, 0) ? 'ON' : 'OFF'} · after=${field(aw, 2, '–')}s` };
+    }
+    if (id === 774) {
+      const ad = sub(rawBytes, 15, 60);
+      if (ad) return { supported: true, summary: `auto-detect=${field(ad, 1, 0) ? 'ON' : 'OFF'} · ratio=${field(ad, 4, '–')} · start=${field(ad, 2, '–')}m` };
+    }
+    if (id === 780) {
+      const sc = sub(rawBytes, 15, 64);
+      if (sc) return { supported: true, summary: `auto=${field(sc, 1, 0) ? 'ON' : 'OFF'} · minNap=${field(sc, 4, '–')}m · maxGap=${field(sc, 5, '–')}m` };
+    }
+    if (id === 779) {
+      const ss = sub(rawBytes, 15, 63);
+      if (ss) return { supported: true, summary: `sleeping=${field(ss, 1, 0) ? 'yes' : 'no'}` };
+    }
+    if (id === 420) {
+      const worn = parseWear(rawBytes);
+      if (worn !== null) return { supported: true, summary: worn ? 'worn' : 'off wrist / charging' };
+    }
+  }
+  return { supported: true, summary: flat ? flat.slice(0, 72) : 'ok' };
+}
 
 const int = (b, f) => { const v = field(b, f); return typeof v === 'number' ? v : null; };
 /** 420 GET_RING_WEAR_STATUS -> boolean (true = worn, false = off wrist / charging). */

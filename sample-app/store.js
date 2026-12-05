@@ -1,6 +1,6 @@
 // Local persistence and pure record helpers for synced Noise REP & Luna Band data.
 export const KEY = 'noiserep-history-v1';
-const EMPTY = { records: {}, files: {}, beats: {}, device: null, lastSync: null, probes: null };
+const EMPTY = { records: {}, files: {}, beats: {}, index: [], sportIds: [], device: null, lastSync: null, probes: null };
 
 export const load = () => ({ ...EMPTY, ...JSON.parse(localStorage.getItem(KEY) || '{}') });
 export const save = (h) => localStorage.setItem(KEY, JSON.stringify(h));
@@ -24,6 +24,8 @@ export function merge(history, res, logText = '') {
     records,
     files,
     beats,
+    index: res.index?.length ? res.index : (history.index || []),
+    sportIds: res.sportIds ?? history.sportIds ?? [],
     device: res.device ?? history.device,
     lastSync: new Date().toISOString(),
     lastSyncDebug: { other: res.other, unknown: res.unknown, log: logText.slice(0, 30000) },

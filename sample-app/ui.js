@@ -1,5 +1,6 @@
 // Visual format renderer for Noise REP & Luna Band data + BLE protocol connection pipeline.
 // Pure functions returning HTML strings (safe to import and unit-test in Node).
+import { decodeProbeEntry } from './noise.js';
 import { activeMinutes, dayRecords, sampleStats } from './store.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -274,11 +275,57 @@ export function renderVisualData(history, day, live) {
   const probesHtml = probes?.length ? `<section class="card panel anim-in">
     <div class="panel-head"><h3>Band Configuration Snapshot</h3><small class="muted">${tm(history.probes.at)}</small></div>
     <div class="probe-pills">${probes.map((p) => {
-    const r = p.replies[0];
-    const unsupported = r?.type && JSON.stringify(r.tree || '').includes('[100,1]');
-    return `<span class="pill">${esc(p.name)}: <b>${!r ? 'no reply' : unsupported ? 'unsupported' : 'ok'}</b></span>`;
+    const dec = decodeProbeEntry(p);
+    return `<span class="pill">${esc(p.name)}: <b>${esc(dec.summary)}</b></span>`;
   }).join('')}</div>
   </section>` : '';
 
   return `${liveHtml}${activityHtml}${hrHtml}${sleepHtml}${vitalsGrid}${extrasHtml}${probesHtml}`;
+}
+
+const AUDIT_LABELS = {
+  changed: ['Changed vs 1.4.4', 'badge-blue'],
+  verified: ['Live Verified', 'badge-green'],
+  checked: ['Probed', 'badge-neutral'],
+  warning: ['Check Needed', 'badge-warn'],
+  pending: ['Awaiting Band', 'badge-neutral'],
+};
+
+/** Visual Format card comparing NoiseFit Firmware v1.4.5 patch notes against the v1.4.4 baseline. */
+export function renderFirmwareAuditVisual(audit) {
+  const fwTag = audit.liveFw
+    ? (audit.updatedTo145 ? `Live Band: v${esc(audit.liveFw)} ✓` : `Live Band: v${esc(audit.liveFw)}`)
+    : 'Awaiting Live Band';
+  const fwCls = audit.updatedTo145 ? 'badge-green' : audit.liveFw ? 'badge-warn' : 'badge-neutral';
+
+  const rows = audit.items.map((item) => {
+    const [lbl, cls] = AUDIT_LABELS[item.status] || AUDIT_LABELS.pending;
+    return `<div class="audit-item">
+      <div class="audit-top">
+        <div>
+          <b>${esc(item.title)}</b>
+          <small class="muted">${esc(item.promise)}</small>
+        </div>
+        <span class="audit-badge ${cls}">${esc(lbl)}</span>
+      </div>
+      <div class="audit-cols">
+        <div class="audit-box"><small>1.4.4 Baseline (Logs)</small><p>${esc(item.baseline144)}</p></div>
+        <div class="audit-box live"><small>Current Band Cross-Check</small><p>${esc(item.liveCheck)}</p></div>
+      </div>
+    </div>`;
+  }).join('');
+
+  return `<section class="card panel anim-in">
+    <div class="panel-head">
+      <div><h3>Firmware 1.4.5 Audit</h3><small class="muted">Cross-checking NoiseFit patch notes vs verified v1.4.4 logs</small></div>
+      <span class="audit-badge ${fwCls}">${fwTag}</span>
+    </div>
+    <div class="pill-row">
+      <span class="pill">Baseline: <b>v${esc(audit.baselineFw)}</b></span>
+      <span class="pill">Verified/Changed: <b>${audit.counts.verified + audit.counts.changed}/7</b></span>
+      <span class="pill">Probes: <b>${audit.appNotes.supportedProbeCount}/${audit.appNotes.probeCount}</b> supported</span>
+      <span class="pill">NoiseFit Min: <b>iOS 5.5.2+ · Android all</b></span>
+    </div>
+    <div class="audit-list">${rows}</div>
+  </section>`;
 }

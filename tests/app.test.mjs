@@ -3,11 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { BAND_NAME_PREFIXES, decodePayload, decodeRri, encode, requestBand, READ, WRITE, ACT, SERVICE } from '../sample-app/noise.js';
+import { BAND_NAME_PREFIXES, decodePayload, decodeProbeEntry, decodeRri, encode, hex, requestBand, READ, WRITE, ACT, SERVICE } from '../sample-app/noise.js';
 import { createLink, summarizeFrame } from '../sample-app/link.js';
 import { merge, daysOf, dayRecords, sampleStats, activeMinutes } from '../sample-app/store.js';
-import { renderPipeline, renderDeviceStrip, renderVisualData } from '../sample-app/ui.js';
-import { renderProtocolSummary, renderShortTech } from '../sample-app/raw.js';
+import { buildFirmwareAudit } from '../sample-app/audit.js';
+import { renderPipeline, renderDeviceStrip, renderVisualData, renderFirmwareAuditVisual } from '../sample-app/ui.js';
+import { renderProtocolSummary, renderShortTech, renderFirmwareAuditTech } from '../sample-app/raw.js';
 
 const fx = (n) => new Uint8Array(readFileSync(new URL(`./fixtures/${n}`, import.meta.url)));
 
@@ -165,4 +166,56 @@ test('BLE discovery supports both Noise REP and Luna Band prefixes and auto-conn
   assert.equal(link.deviceName, 'Luna_Band_ABCD');
   assert.deepEqual(steps, ['gatt', 'service', 'notify-6f01', 'notify-6f02', 'notify-6f03', 'ready']);
   await link.disconnect();
+});
+
+test('firmware 1.4.5 audit decodes alarms, double-tap, and cross-checks all 7 release notes vs 1.4.4', () => {
+  const screenPayload = encode([[1, 247], [15, encode([[14, encode([[1, 3], [2, 0], [3, 5], [4, 1]])]])]]);
+  const screenDec = decodeProbeEntry({ id: 247, name: 'screen & double-tap setting', replies: [{ type: 247, hex: hex(screenPayload) }] });
+  assert.equal(screenDec.supported, true);
+  assert.equal(screenDec.doubleTap, true);
+  assert.match(screenDec.summary, /double-tap=ON/);
+
+  const alarmPayload = encode([[1, 220], [15, encode([[5, encode([
+    [1, encode([[1, 0], [2, encode([[1, encode([[1, 7], [2, 30]])], [3, 1]])]])],
+    [2, 5],
+  ])]])]]);
+  const alarmDec = decodeProbeEntry({ id: 220, name: 'alarm clock list', replies: [{ type: 220, hex: hex(alarmPayload) }] });
+  assert.equal(alarmDec.count, 1);
+  assert.equal(alarmDec.max, 5);
+  assert.match(alarmDec.summary, /07:30 \(ON\)/);
+
+  const notSup = decodeProbeEntry({ id: 34, name: 'last disconnect reason', replies: [{ type: 34, tree: [[1, 34], [100, 1]], hex: '08 22 a0 06 01' }] });
+  assert.equal(notSup.supported, false);
+
+  const fw145History = {
+    ...history,
+    device: { model: 'R1', firmware: '1.4.5', mac: 'AA:BB:CC:11:22:33', serial: 'S1', last_disconnect_reason: 0 },
+    index: [{ date: { iso: '2026-10-28T00:00:00' }, metric: 15 }],
+    sportIds: [{ kind: 'points' }, { kind: 'report' }],
+    probes: {
+      at: new Date().toISOString(),
+      results: [
+        { id: 247, name: 'screen & double-tap setting', replies: [{ type: 247, hex: hex(screenPayload) }] },
+        { id: 220, name: 'alarm clock list', replies: [{ type: 220, hex: hex(alarmPayload) }] },
+        { id: 498, name: 'continuous SpO2 settings', replies: [{ type: 498, tree: [[1, 498], [15, [[30, [[1, 0]]]]]], hex: '08 f2 03 7a 04 f2 01 02 08 00' }] },
+      ],
+    },
+  };
+
+  const audit = buildFirmwareAudit(fw145History, { live: { calories: 900, active_calories: 210, spo2: 98 }, day: DAY, session: { frames: 25, errors: 0 } });
+  assert.equal(audit.baselineFw, '1.4.4');
+  assert.equal(audit.liveFw, '1.4.5');
+  assert.equal(audit.updatedTo145, true);
+  assert.equal(audit.items.length, 7);
+  assert.deepEqual(audit.appNotes.newlySupported, [498]);
+
+  const visAudit = renderFirmwareAuditVisual(audit);
+  assert.match(visAudit, /Firmware 1\.4\.5 Audit/);
+  assert.match(visAudit, /Live Band: v1\.4\.5 ✓/);
+  assert.match(visAudit, /double-tap=ON/);
+  assert.match(visAudit, /07:30 \(ON\)/);
+
+  const techAudit = renderFirmwareAuditTech(audit);
+  assert.match(techAudit, /Firmware Diff Summary \(1\.4\.4 → 1\.4\.5\)/);
+  assert.match(techAudit, /NEW CMDS: 498/);
 });

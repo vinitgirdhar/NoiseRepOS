@@ -492,6 +492,26 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--blue); ou
 .fline.rx em { background: var(--green-soft); color: var(--green); }
 .fline code { color: var(--text); font-weight: 600; }
 
+/* ---------- Firmware 1.4.5 Audit ---------- */
+.audit-list { display: grid; gap: 10px; }
+.audit-item { background: var(--surface-sub); border: 1px solid rgba(60, 60, 67, .07); border-radius: 14px; padding: 12px; display: grid; gap: 10px; }
+.audit-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.audit-top b { display: block; font-size: 14px; font-weight: 650; }
+.audit-top small { display: block; font-size: 12px; margin-top: 1px; }
+.audit-badge { flex: none; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.badge-green { background: var(--green-soft); color: var(--green); }
+.badge-blue { background: var(--blue-soft); color: var(--blue-ink); }
+.badge-warn { background: rgba(255, 149, 0, .14); color: #b25800; }
+.badge-neutral { background: rgba(60, 60, 67, .08); color: var(--text-2); }
+.audit-cols { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.audit-box { background: #ffffff; border: 1px solid var(--sep); border-radius: 10px; padding: 9px 11px; }
+.audit-box.live { border-color: rgba(0, 113, 227, .22); }
+.audit-box small { display: block; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); margin-bottom: 3px; }
+.audit-box p { font-size: 12.5px; line-height: 1.4; color: var(--text); }
+@media (min-width: 720px) {
+  .audit-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* ---------- Developer Tools Footer ---------- */
 .tools { padding: 16px; display: grid; gap: 12px; }
 .tools-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }

@@ -117,3 +117,35 @@ export const renderRaw = (h) => {
 export const fileList = (h) => Object.values(h.files || {})
   .map((f) => `<li>${esc(f.name)} <span class="muted">${f.size} B, ${f.chunks ?? '?'} chunks${f.complete === false ? ' (INCOMPLETE)' : ''}${f.beats != null ? `, ${f.beats} beats` : ''}</span></li>`)
   .join('') || '<li class="muted">none</li>';
+
+/** Short Technical Format table for the Firmware v1.4.4 -> v1.4.5 audit & probe registers. */
+export function renderFirmwareAuditTech(audit) {
+  const rows = audit.items.map((item) => `<tr>
+    <td><b>${esc(item.title)}</b><br><span class="muted">${esc(item.status.toUpperCase())}</span></td>
+    <td><code>${esc(item.cmds)}</code></td>
+    <td>${esc(item.liveCheck)}</td>
+  </tr>`).join('');
+
+  const probeRows = (audit.probeList || []).map((p) => `<tr>
+    <td><code>${p.id}</code></td>
+    <td>${esc(p.name)}</td>
+    <td>${esc(p.summary)}</td>
+  </tr>`).join('');
+
+  return `<section class="card panel anim-in">
+    <div class="panel-head">
+      <h3>Firmware Diff Summary (1.4.4 → ${esc(audit.liveFw || '1.4.5')})</h3>
+      <span class="tech-tag">${audit.appNotes.newlySupported.length ? `NEW CMDS: ${audit.appNotes.newlySupported.join(',')}` : 'READ-ONLY DIFF'}</span>
+    </div>
+    <div class="table-wrap"><table class="tech-table">
+      <thead><tr><th>Update Area</th><th>BLE Cmds</th><th>Live Cross-Check Result</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+    ${probeRows ? `<details class="drawer"><summary>Decoded Probe Registers (${audit.probeList.length} GET cmds)</summary>
+      <div class="table-wrap"><table class="tech-table">
+        <thead><tr><th>Cmd</th><th>Register</th><th>Decoded Reply</th></tr></thead>
+        <tbody>${probeRows}</tbody>
+      </table></div>
+    </details>` : ''}
+  </section>`;
+}

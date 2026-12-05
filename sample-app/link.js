@@ -160,9 +160,16 @@ export function createLink({ log, onStatus, onLive, onMessage, onWear, onStep, o
       try {
         await b.send(encode([[1, id]]));
         const end = Date.now() + 2000;
+        let matchedAt = 0;
         while (Date.now() < end) {
-          const r = await b.recv(end - Date.now()).catch(() => null);
-          if (r) replies.push({ type: typeOf(r), tree: tree(r), hex: hex(r) });
+          const wait = matchedAt ? Math.max(10, Math.min(120 - (Date.now() - matchedAt), end - Date.now())) : (end - Date.now());
+          if (matchedAt && Date.now() - matchedAt >= 120) break;
+          const r = await b.recv(wait).catch(() => null);
+          if (r) {
+            const t = typeOf(r);
+            replies.push({ type: t, tree: tree(r), hex: hex(r) });
+            if (t === id && !matchedAt) matchedAt = Date.now();
+          } else if (matchedAt) break;
         }
       } catch (e) { replies.push({ error: e.message }); }
       results.push({ id, name, replies });

@@ -1,11 +1,12 @@
 // Developer BLE Testing App: connects to Noise REP & Luna Band over Web Bluetooth,
-// shows the live protocol connection pipeline, and renders all band data in both
-// Visual format and Short Technical format.
+// shows the live protocol connection pipeline, renders band data in Visual + Short Technical
+// formats, and cross-checks Firmware v1.4.5 vs the verified v1.4.4 baseline.
 import { createLink } from './link.js';
 import { renderProgress } from './progress-view.js';
 import { load, save, merge, clearHistory, daysOf, KEY } from './store.js';
-import { esc, renderPipeline, renderDeviceStrip, renderVisualData } from './ui.js';
-import { renderProtocolSummary, renderShortTech } from './raw.js';
+import { esc, renderPipeline, renderDeviceStrip, renderVisualData, renderFirmwareAuditVisual } from './ui.js';
+import { renderProtocolSummary, renderShortTech, renderFirmwareAuditTech } from './raw.js';
+import { buildFirmwareAudit } from './audit.js';
 
 const $ = (id) => document.getElementById(id);
 const VIEW_IDX = { both: 0, visual: 1, tech: 2 };
@@ -16,6 +17,7 @@ const state = {
   worn: null,
   step: 'idle',
   busy: false,
+  errors: 0,
   frames: [],
   history: load(),
 };
@@ -59,9 +61,18 @@ function renderDays(days, day) {
   }
 }
 
+function currentAudit(day) {
+  return buildFirmwareAudit(state.history, {
+    live: state.live,
+    day,
+    session: { frames: link.capture.length, errors: state.errors },
+  });
+}
+
 function renderVisual(day) {
   if (state.view === 'tech') return;
   $('visual').innerHTML = renderVisualData(state.history, day, state.live);
+  $('visualAudit').innerHTML = renderFirmwareAuditVisual(currentAudit(day));
 }
 
 function renderTech(day) {
@@ -72,6 +83,7 @@ function renderTech(day) {
     live: link.live,
     frameCount: link.capture.length,
   });
+  $('techAudit').innerHTML = renderFirmwareAuditTech(currentAudit(day));
   $('techData').innerHTML = renderShortTech(state.history, day, state.frames, state.live);
 }
 
@@ -109,7 +121,7 @@ const link = createLink({
 function buttons() {
   const on = link.connected;
   $('connect').disabled = on;
-  for (const id of ['sync', 'probe', 'liveBtn', 'disconnect']) $(id).disabled = !on || state.busy;
+  for (const id of ['sync', 'auditBtn', 'probe', 'liveBtn', 'disconnect']) $(id).disabled = !on || state.busy;
   $('liveBtn').textContent = link.live ? 'Stop Live' : 'Start Live';
 }
 
@@ -119,6 +131,7 @@ async function guard(label, fn) {
     return;
   }
   try { await fn(); } catch (e) {
+    state.errors += 1;
     status(`${label} failed: ${e.message}. Force-stop NoiseFit / Luna app so the band is free.`);
     log(String(e.stack || e));
   } finally { buttons(); renderAll(); }
@@ -145,27 +158,6 @@ async function runSync() {
   }
 }
 
-async function connectAndPull() {
-  status('choose your Noise REP or Luna Band…');
-  await link.connect();
-  status('connected — starting live telemetry & syncing band data…');
-  await link.setLive(true);
-  await runSync();
-}
-
-async function tryAutoConnect() {
-  if (!navigator.bluetooth?.getDevices) return;
-  try {
-    const ok = await link.connectSaved();
-    if (!ok) return;
-    status(`reconnected to ${link.deviceName || 'saved band'} — pulling live & band data…`);
-    await link.setLive(true);
-    await runSync();
-  } catch (e) {
-    log(`startup connect: ${e.message}`);
-  }
-}
-
 async function runProbe() {
   state.busy = true;
   buttons();
@@ -178,6 +170,34 @@ async function runProbe() {
     state.busy = false;
     buttons();
     renderAll();
+  }
+}
+
+async function runAudit() {
+  await runSync();
+  await runProbe();
+  const audit = currentAudit(currentDay().day);
+  status(`1.4.5 audit complete on fw ${audit.liveFw || 'unknown'} — ${audit.counts.verified + audit.counts.changed}/7 areas verified`);
+}
+
+async function connectAndPull() {
+  status('choose your Noise REP or Luna Band…');
+  await link.connect();
+  status('connected — starting live telemetry, syncing band data & probing firmware registers…');
+  await link.setLive(true);
+  await runAudit();
+}
+
+async function tryAutoConnect() {
+  if (!navigator.bluetooth?.getDevices) return;
+  try {
+    const ok = await link.connectSaved();
+    if (!ok) return;
+    status(`reconnected to ${link.deviceName || 'saved band'} — running live sync & 1.4.5 audit…`);
+    await link.setLive(true);
+    await runAudit();
+  } catch (e) {
+    log(`startup connect: ${e.message}`);
   }
 }
 
@@ -201,6 +221,7 @@ for (const b of document.querySelectorAll('.seg-btn')) {
 $('connect').onclick = () => guard('connect', connectAndPull);
 $('disconnect').onclick = () => guard('disconnect', () => link.disconnect());
 $('sync').onclick = () => guard('sync', runSync);
+$('auditBtn').onclick = () => guard('audit', runAudit);
 $('probe').onclick = () => guard('probe', runProbe);
 $('liveBtn').onclick = () => guard('live', () => link.setLive(!link.live));
 $('export').onclick = () => download(`noiserep-luna-${new Date().toISOString().slice(0, 10)}.json`, localStorage.getItem(KEY) || '{}');

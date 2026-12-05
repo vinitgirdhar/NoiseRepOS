@@ -1,6 +1,6 @@
 // Network-first app shell cache so the installed PWA opens offline.
-const C = 'noiserep-dev-v9';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'noise.js', 'link.js', 'store.js', 'ui.js', 'raw.js', 'progress-view.js', 'manifest.webmanifest', 'icon.svg'];
+const C = 'noiserep-dev-v10';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'noise.js', 'link.js', 'store.js', 'audit.js', 'ui.js', 'raw.js', 'progress-view.js', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(C).then((c) => c.addAll(SHELL))));
 self.addEventListener('fetch', (e) => {
   e.respondWith(fetch(e.request).then((r) => {
