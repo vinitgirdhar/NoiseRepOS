@@ -49,7 +49,7 @@ If any of these fail, stop and report it. Don't build on a broken kit.
 | Python / desktop / CI | `noiserep_client.py` (`pip install bleak`) | `developer/sdk/python/noiserep_client.py` |
 | Android Kotlin, Flutter, Rust, Go, C++ | Port the protocol: `ALGORITHMS.md` + `PROTOCOL_SPEC.md` + `BLE_STRATEGY.md` + `developer/proto/*.proto` | Write the transport and codec yourself; test it against the fixtures (Step 4) |
 
-The SDKs have no runtime dependencies and are not published to npm or SPM. Copy the files (keep a comment pointing back to this repo) or add the repo as a git submodule.
+The SDKs have no runtime dependencies and are not published to npm or SPM. Copy the files (keep the MIT notice from `LICENSE`) or add the repo as a git submodule.
 
 ## Step 3: Integrate
 

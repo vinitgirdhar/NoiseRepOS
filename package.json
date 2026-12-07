@@ -1,6 +1,7 @@
 {
   "name": "noiserep-sync",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": { "test": "node --test tests/noise.test.mjs tests/link.test.mjs tests/app.test.mjs" }
 }

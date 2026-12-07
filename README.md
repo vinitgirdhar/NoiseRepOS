@@ -22,7 +22,7 @@ What is inside, in one line each:
 
 Both bands share the **exact same hardware (`Model R1`) and BLE protocol (`SEWear`)**, so everything here works for the Noise REP Band and the Luna Band alike.
 
-> Unofficial community project. Not affiliated with or endorsed by Noise. Product names are used only to describe compatibility.
+> Unofficial community project. Not affiliated with or endorsed by Noise. Product names are used only to describe compatibility. Licensed under [MIT](./LICENSE).
 
 ---
 

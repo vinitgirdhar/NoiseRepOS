@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Zero-dependency TypeScript/ESM BLE SDK and health analytics engine for the Noise REP Band (Model R1).",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
