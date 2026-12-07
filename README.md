@@ -26,6 +26,36 @@ Both bands share the **exact same hardware (`Model R1`) and BLE protocol (`SEWea
 
 ---
 
+## Agent-First Setup: Let Your AI Agent Build the Integration
+
+This repo is designed to be handed to an AI coding agent (Claude Code, Codex, Cursor, Copilot, Gemini, ChatGPT). The agent follows **[`AGENTS.md`](./AGENTS.md)**. That playbook tells it which SDK to use for your stack, how to check its work against real band captures, and which commands it must never send (some of them delete data on the band).
+
+**What you do:**
+
+1. Open **your own app project** in your agent (or start a new empty folder).
+2. Paste the prompt below and fill in the two lines in brackets.
+3. Answer the agent's questions. When it's done, it gives you a short hardware checklist: close NoiseFit, connect, sync, compare steps with the band screen.
+
+**Paste this into your agent's chat:**
+
+```text
+Integrate the Noise REP / Luna Band (BLE) into my app using this kit:
+https://github.com/vinitgirdhar/NoiseRepOS
+
+Before you write any code, read AGENTS.md in that repo and follow it step by step
+(if you can't clone, read https://raw.githubusercontent.com/vinitgirdhar/NoiseRepOS/main/AGENTS.md).
+
+My stack: [e.g. React Native + Expo / iOS SwiftUI / Android Kotlin / Flutter / Web / Python]
+What I need: [e.g. sync steps, heart rate and sleep into my database; live HR during workouts; HRV to Health Connect]
+
+Rules: run the kit's offline tests first, stay read-only (companion mode) unless I say I'm
+replacing NoiseFit, and prove your decoder against the fixtures before asking me to test on a real band.
+```
+
+Agents that read project files on their own, like Claude Code (`CLAUDE.md`) and Codex or Cursor (`AGENTS.md`), pick up the playbook automatically when this repo is open.
+
+---
+
 ## Hardware & Protocol at a Glance
 
 | Property | Verified Value | Status |
@@ -59,6 +89,7 @@ Pick the integration path that fits your stack:
 ```text
 NoiseRepOS/
 ├── README.md                    ← You are here: Complete Developer Integration Guide
+├── AGENTS.md                    ← Step-by-step playbook for AI coding agents (CLAUDE.md imports it)
 ├── developer/
 │   ├── docs/
 │   │   ├── BLE_STRATEGY.md      ← iOS CoreBluetooth, Android MTU, Windows WinRT, Multi-Workout PPG strategy
