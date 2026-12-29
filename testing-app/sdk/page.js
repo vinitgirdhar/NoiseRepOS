@@ -85,7 +85,7 @@ for (const b of document.querySelectorAll('.pads button')) b.onclick = () => buz
 
 // ---------- signals: ticks per hour at the band's real sample rates ----------
 $('sigs').innerHTML = [
-  ['Beat-to-beat intervals', 'every second', 3600], ['Heart rate', 'every 30 s', 120], ['HRV in sleep', 'every 30 s', 120],
+  ['Heartbeat interval', 'every second', 3600], ['Heart rate', 'every 30 s', 120], ['HRV in sleep', 'every 30 s', 120],
   ['Blood oxygen', 'every 5 min', 12], ['Skin temperature', 'every 5 min', 12], ['Breathing rate', 'every 5 min', 12],
   ['Stress', 'every 5 min', 12], ['Body battery', 'every 15 min', 4],
 ].map(([name, rate, n]) => `<div class="sig"><b>${name}</b><span>${rate}</span><u style="--gap:${100 / n}%"></u></div>`).join('');

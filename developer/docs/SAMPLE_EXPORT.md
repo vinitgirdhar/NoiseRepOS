@@ -4,7 +4,7 @@ This page shows real output, field by field, so you can compare it with other he
 
 ## What this is (and is not)
 
-- **It is a sensor interface.** It reads data from the band over Bluetooth. The testing app's **Export JSON** button downloads one object: the browser `localStorage` key `noiserep-history-v1`, built by [`testing-app/store.js`](../../testing-app/store.js).
+- **It is a sensor interface.** It reads data from the band over Bluetooth. The testing app's **Export JSON** button downloads one object: the saved history (IndexedDB database `noiserep`), built by [`testing-app/store.js`](../../testing-app/store.js).
 - **It is not a replacement app.** You don't install it in place of NoiseFit or Luna, and it doesn't run alongside them. The band accepts only one BLE connection at a time. It has no account and no cloud.
 - **It writes nothing to Apple Health or Health Connect.** The testing app and the SDKs only return the values below. If an app writes them to a health store, that app chooses the record type.
 
