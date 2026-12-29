@@ -17,6 +17,7 @@ What is inside, in one line each:
 - **Drop-in SDKs** — Swift Package (CoreBluetooth), TypeScript (Web Bluetooth + `react-native-ble-plx`), single-file Python (`bleak`).
 - **18 recovered `.proto` files** (`SEWear` Protobuf 2) for Kotlin, Flutter/Dart, Rust, Go, C++.
 - **Real hardware captures** — binary fixtures and sanitized NoiseFit logs so you can test without a band.
+- **[Sample export](./developer/docs/SAMPLE_EXPORT.md)** — real decoded output with units, timestamps and exact field definitions (incl. which HRV statistic each value is).
 - **Web Bluetooth testing app** — [`testing-app/`](./testing-app/), runs in Chrome / Edge, shows a Simple view for anyone and a Technical view for developers.
 
 Both bands share the **exact same hardware (`Model R1`) and BLE protocol (`SEWear`)**, so everything here works for the Noise REP Band and the Luna Band alike.
