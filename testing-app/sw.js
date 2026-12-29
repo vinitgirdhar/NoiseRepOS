@@ -1,5 +1,5 @@
 // Network-first app shell cache so the installed PWA opens offline.
-const C = 'noiserep-dev-v15';
+const C = 'noiserep-dev-v16';
 const SHELL = ['./', 'index.html', 'style.css', 'app.css', 'landing.js', 'weave.js', 'sdk/ble-sdk.js', 'app.js', 'day.js', 'noise.js', 'link.js', 'store.js', 'audit.js', 'ui.js', 'raw.js', 'progress-view.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(C).then((c) => c.addAll(SHELL))));
 // Older copies must go: caches.match() searches the oldest cache first, so offline would open the old app.

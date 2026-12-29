@@ -77,6 +77,15 @@ pre{overflow-x:auto;font:500 14px/1.65 var(--mono);padding:18px 4px 4px;min-heig
 .kill:active{transform:translateY(4px);box-shadow:0 1px 0 #000}
 .out{background:var(--ink);color:#ffd9c9;border-radius:16px;padding:20px;font:500 15px/1.6 var(--mono);min-height:9.6em;overflow-wrap:anywhere}
 .out b{color:#fff;font-weight:700}
+.starred svg{width:1.25em;height:1.25em;flex:none;overflow:visible;transition:transform .35s cubic-bezier(.3,2.2,.5,1)}
+.starred path{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linejoin:round;transition:fill .12s}
+nav .starred{gap:6px}
+.like{padding-block:0 clamp(48px,8vh,96px)}
+.like .in{display:flex;flex-wrap:wrap;gap:22px clamp(28px,5vw,72px);align-items:center;justify-content:space-between}
+.like p{font-weight:600;font-size:18px;margin-bottom:14px}
+.like .starred{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:64px;padding:0 28px;border-radius:12px;background:#fff;color:var(--ink);font:800 20px var(--display);text-decoration:none;box-shadow:0 5px 0 #8f9499}
+.like .starred:active{transform:translateY(4px);box-shadow:0 1px 0 #8f9499}
+.starred:active svg{transform:rotate(72deg) scale(1.3)}.starred:active path{fill:#ffb21a}
 dialog{margin:auto;width:min(480px,calc(100vw - 36px));border:0;border-radius:22px;padding:26px;background:#fff;color:var(--ink);box-shadow:0 40px 90px rgba(0,0,0,.6)}
 dialog::backdrop{background:rgba(20,4,0,.72)}
 dialog h3{font:850 30px/1.05 var(--display);letter-spacing:-.02em}dialog p{margin:12px 0 22px;font-size:18px}
@@ -108,10 +117,11 @@ h2{font-size:clamp(1.9rem,9vw,2.6rem)}
 .kit{margin-inline:-6px}.kit div[role=tabpanel]{padding:12px}
 .cmd{align-items:stretch;padding:8px 8px 8px 12px}.cmd code{white-space:normal;overflow-wrap:anywhere;font:500 13px/1.5 var(--mono);align-self:center}
 pre{padding:14px 2px 4px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.like .in>div,.like .starred{width:100%}
 .kill{width:100%}.out{min-height:8em}
 dialog{padding:22px}
 }
-@media(max-width:374px){nav a:last-child{display:none}.tabs button{font-size:14px}}
+@media(max-width:374px){nav{gap:12px}header a{font-size:15px}.mark{font-size:17px}.tabs button{font-size:14px}}
 /* phones on their side */
 @media(max-height:480px){
 h1{font-size:min(17.6vw,27svh)}
@@ -125,6 +135,7 @@ h1{font-size:min(17.6vw,27svh)}
 @media(hover:hover){
 header a:hover{text-decoration:underline}
 .pads button:not(.on):hover,.cta a:first-child:hover{background:#2b0f07}
+.starred:hover svg{transform:rotate(72deg) scale(1.2)}.like .starred:hover path{fill:#ffb21a}
 .lip button:hover{background:#000}.cta a+a:hover{background:#fff}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
