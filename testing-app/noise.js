@@ -1,6 +1,7 @@
 // Noise REP & Luna Band BLE protocol (shared Model R1 / fw 1.4.4 hardware).
 // Xiaomi-wear-style chunked protobuf over vendor service 16186f00. No auth, no bonding.
-// Read-only: never sends 115 (CONFIRM) or 121 (SPORT CONFIRM), so the band keeps its records.
+// Read-only: Band.sendNow refuses every command id outside READ_ONLY, so nothing here can
+// erase records (115 / 121 / 123), change the clock (48), unbind or restart the band.
 
 export const BAND_NAME_PREFIXES = ['Noise', 'Luna', 'LUNA'];
 export const SERVICE = '16186f00-0000-1000-8000-00807f9b34fb';
@@ -116,7 +117,6 @@ export const cmd = {
     return encode([[1, type], [9, encode([[1, encode([[1, date], [2, metric]])]])]]);
   },
   ctl117: () => encode([[1, 117]]),
-  ctl123: () => encode([[1, 123], [9, encode([[28, 1]])]]),
 };
 
 // ---------- metrics ----------
@@ -363,6 +363,10 @@ export class Band {
   }
 
   async sendNow(payload, size, ms) {
+    const ids = fieldAll(payload, 1);
+    if (ids.length !== 1 || !READ_ONLY.has(ids[0])) {
+      throw new Error(`blocked: command ${ids.join('+') || '?'} is not read-only and could erase or change the band`);
+    }
     const n = Math.max(1, Math.ceil(payload.length / size));
     const started = new Promise((res, rej) => { this.ack = (st) => (st === 1 ? res() : st === 2 ? rej(new Error('band NACK')) : null); });
     this.log(`-> ${hex(payload)}`);
@@ -395,7 +399,7 @@ export async function sync(band, onProgress = () => {}, fileWaitMs = 12000, file
   let step = { done: 0, total: 0 };
   const progress = (text, info = {}) => onProgress(text, { startedAt, filesCapMs, ...step, ...info });
   // other: raw replies with no decoder yet (workout list 117, controls, unknown types)
-  const out = { device: null, index: [], records: [], files: [], sportIds: [], other: [], unknown: [] };
+  const out = { device: null, clock: null, index: [], records: [], files: [], sportIds: [], other: [], unknown: [] };
   const chunks = [];
   const take = (d, reply, label) => {
     if (d.kind === 'device') out.device = d;
@@ -445,7 +449,8 @@ export async function sync(band, onProgress = () => {}, fileWaitMs = 12000, file
   }
   step = { done: recs.length, total: recs.length };
   progress('workout list / files', { stage: 'controls' });
-  await ask(cmd.ctl123(), 'ctl123');
+  // 117 alone triggers the file push. Never add 123 here: the vendor app sends it to make the
+  // band delete its synced data.
   await ask(cmd.ctl117(), 'ctl117');
   // Band pushes 4097 file chunks after 117. Stop after 12 s of silence or a hard cap,
   // so a band that keeps re-sending (missed ack) cannot hang the sync.
@@ -458,6 +463,7 @@ export async function sync(band, onProgress = () => {}, fileWaitMs = 12000, file
   }
   if (Date.now() >= filesDeadline) band.log(`files: stopped at ${filesCapMs / 1000}s cap with ${chunks.length} chunks; band may be re-sending`);
   if (!out.device) await ask(cmd.deviceInfo(), 'device-retry');
+  out.clock = bandClock(out.index);
   out.files = assembleFiles(chunks).map((f) => {
     const rri = /rri/i.test(f.name) ? decodeRri(f.name, f.bytes) : null;
     // Unknown file kinds keep their full bytes for later decoding.
@@ -466,6 +472,16 @@ export async function sync(band, onProgress = () => {}, fileWaitMs = 12000, file
   progress('done', { stage: 'done', records: out.records.length, chunks: chunks.length,
     bytes: chunks.reduce((n, c) => n + c.bytes.length, 0), beats: out.files.reduce((n, f) => n + (f.rri?.beats.length ?? 0), 0) });
   return out;
+}
+
+/** Newest day the band lists vs. this device: a reset band restarts at 2002-03-01. null = nothing listed.
+ *  Only reports; the clock is never written from here. */
+export function bandClock(index, now = Date.now()) {
+  const day = index.map((r) => r.date.iso.slice(0, 10)).sort().at(-1);
+  if (!day) return null;
+  const [y, m, d] = day.split('-');
+  // 3 days of slack: a band left unworn lists older days, a phone may sit in another time zone.
+  return { day, ok: Math.abs(now - new Date(+y, m - 1, +d).getTime()) < 3 * 86400e3 };
 }
 
 function todayMidnight() {
@@ -530,6 +546,9 @@ export const PROBES = [
   [220, 'alarm clock list'], [247, 'screen & double-tap setting'], [208, 'wrist screen sensitivity'],
   [489, 'sleep mode'], [492, 'stress/pressure mode'], [766, 'low-power reminder'],
 ];
+
+/** The only command ids that may ever reach the band. Everything else is refused in Band.sendNow. */
+export const READ_ONLY = new Set([32, 112, 113, 117, 164, 420, ...PROBES.map(([id]) => id)]);
 
 /** Parse concatenated 7-byte sport IDs returned in 117 (`f9->f3`). */
 export function parseSportIds(raw) {

@@ -41,6 +41,50 @@ test('store helpers compute sentinel-safe stats and active minutes from real fix
   assert.equal(activeMinutes(dayRecs[14]), 55);
 });
 
+test('merge never lets an emptied band wipe saved history', () => {
+  const date = '2026-12-29T00:00:00';
+  const rec = (metric, extra) => ({ kind: 'fitness', metric, name: 'x', date, ...extra });
+  const res = (...recs) => ({ records: recs, files: [], other: [], unknown: [] });
+  const night = { total_min: 420, score: 81 };
+  const full = merge({ records: {}, files: {}, beats: {} }, res(
+    rec(0, { channels: { steps: [100, 200, 0] }, totals: { steps: 300 } }),
+    rec(2, { interval_s: 30, samples: [60, 61, 0], resting_hr: 52 }),
+    rec(15, { sleep: night }),
+    rec(16, { naps: [{ start: 'a', total_min: 20 }] }),
+    rec(17, { health_score: 75 }),
+  ));
+  // Same day after a wipe: band only knows the last slot.
+  const after = dayRecords(merge(full, res(
+    rec(0, { channels: { steps: [0, 0, 50] }, totals: { steps: 50 } }),
+    rec(2, { interval_s: 30, samples: [0, 0, 70] }),
+    rec(15, { sleep: null }),
+    rec(16, { naps: [{ start: 'b', total_min: 15 }] }),
+    rec(17, { health_score: 0 }),
+  )), '2026-12-29');
+  assert.deepEqual(after[0].channels.steps, [100, 200, 50]);
+  assert.equal(after[0].totals.steps, 350);
+  assert.deepEqual(after[2].samples, [60, 61, 70]);
+  assert.equal(after[2].resting_hr, 52);
+  assert.deepEqual(after[15].sleep, night);
+  assert.deepEqual(after[16].naps.map((n) => n.start), ['a', 'b']);
+  assert.equal(after[17].health_score, 75);
+  const ids = [{ timestamp: 1 }];
+  assert.deepEqual(merge({ ...full, sportIds: ids }, { ...res(), sportIds: [] }).sportIds, ids);
+  // Fully empty replies change nothing; fresher readings still win.
+  const again = dayRecords(merge(full, res(rec(2, { interval_s: null, samples: [] }))), '2026-12-29');
+  assert.deepEqual(again[2].samples, [60, 61, 0]);
+  assert.equal(again[2].interval_s, 30);
+  const newer = dayRecords(merge(full, res(rec(2, { interval_s: 30, samples: [60, 66, 72] }))), '2026-12-29');
+  assert.deepEqual(newer[2].samples, [60, 66, 72]);
+});
+
+test('merge keeps a complete file and skips mis-timed beats from a partial one', () => {
+  const file = (complete, beats) => ({ records: [], other: [], unknown: [], files: [{ name: 'n_RRI', size: complete ? 9 : 3, chunks: 1, complete, rri: { start: 0, end: 9, beats } }] });
+  const h = merge(merge({ records: {}, files: {}, beats: {} }, file(true, [[1000, 800]])), file(false, [[5000, 900]]));
+  assert.equal(h.files.n_RRI.complete, true);
+  assert.deepEqual(h.beats, { 1: 800 });
+});
+
 test('visual format renders protocol pipeline, hardware strip, and band data charts', () => {
   const pipeActive = renderPipeline('service', false, 'Luna_Band_12AB');
   assert.match(pipeActive, /1\. Discover/);
@@ -78,7 +122,7 @@ test('short technical format renders protocol summary, compact metric ledger, an
   const spec = renderProtocolSummary({ connected: true, deviceName: 'Luna_1234', live: true, frameCount: 4 });
   assert.match(spec, /Noise_REP_\* \/ Luna\*/);
   assert.match(spec, /16186f00-0000-1000-8000-00807f9b34fb/);
-  assert.match(spec, /115 & 121 confirm never sent/);
+  assert.match(spec, /115, 121, 123 blocked/);
   assert.match(spec, /Luna_1234/);
 
   const basic = encode([[1, 165], [12, encode([[4, encode([[1, 321], [4, 71], [5, 98], [7, encode([[1, 82], [2, 2]])]])]])]]);

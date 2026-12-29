@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cmd, decodePayload, encode, field, hex, sync, assembleFiles, decodeRri, nameTime, Band, WRITE } from '../testing-app/noise.js';
+import { cmd, decodePayload, encode, field, hex, sync, assembleFiles, decodeRri, nameTime, bandClock, Band, READ_ONLY, WRITE } from '../testing-app/noise.js';
 
 const fx = (n) => new Uint8Array(readFileSync(new URL(`./fixtures/${n}`, import.meta.url)));
 const sum = (a) => a.reduce((x, y) => x + y, 0);
@@ -14,7 +14,27 @@ test('command frames are byte-exact with the vendor capture', () => {
   const d = { y: 2026, mo: 10, d: 27, h: 0, mi: 0, s: 0 };
   assert.equal(hex(cmd.series(113, d, 2)).replaceAll(' ', ''), '08714a130a110a0d08ea0f100a181b2000280030001002');
   assert.equal(hex(cmd.ctl117()), '08 75');
-  assert.equal(hex(cmd.ctl123()), '08 7b 4a 03 e0 01 01');
+});
+
+test('transport refuses every command that can erase or change the band', async () => {
+  const writes = [];
+  const band = new Band({ [WRITE]: { writeValue: async (b) => writes.push(hex(b)) } });
+  // unbind, restart, shutdown, clock, profile, confirms, delete-synced-data, OTA, workout control, factory
+  for (const id of [17, 18, 23, 24, 26, 28, 48, 49, 68, 69, 115, 116, 120, 121, 123, 144, 355, 4098, 4109, 4353]) {
+    await assert.rejects(band.send(encode([[1, id]])), /blocked/, `command ${id} must be blocked`);
+  }
+  await assert.rejects(band.send(Uint8Array.of()), /blocked/);
+  assert.deepEqual(writes, []); // not one byte reached the band
+});
+
+test('band clock: a reset band is spotted, today and yesterday are fine', () => {
+  const now = new Date(2026, 11, 29, 13).getTime();
+  const idx = (...days) => days.map((d) => ({ metric: 2, date: { iso: `${d}T00:00:00` } }));
+  assert.deepEqual(bandClock(idx('2002-03-01'), now), { day: '2002-03-01', ok: false });
+  assert.equal(bandClock(idx('2027-06-01'), now).ok, false);
+  assert.equal(bandClock(idx('2026-12-27', '2026-12-29'), now).ok, true);
+  assert.equal(bandClock(idx('2026-12-28'), now).ok, true);
+  assert.equal(bandClock([], now), null);
 });
 
 test('data index', () => {
@@ -95,7 +115,7 @@ test('sleep, naps and auto workouts', () => {
   assert.equal(decodePayload(encode([[1, 113], [100, 0]])).kind, 'status');
 });
 
-test('sync runs the read-only choreography and never confirms (115)', async () => {
+test('sync sends read-only commands only: no confirm (115), no delete (123)', async () => {
   const index = new Uint8Array(readFileSync(new URL('./fixtures/001_index.bin', import.meta.url)));
   const sent = [];
   const replies = [];
@@ -117,13 +137,13 @@ test('sync runs the read-only choreography and never confirms (115)', async () =
   assert.equal(stages.find((i) => i.stage === 'records').total, 19);
   assert.equal(stages.at(-1).chunks, 1);
   assert.equal(sent.filter((t) => t === 113).length, 16 + 3); // index records + sleep/naps/workouts
-  assert.ok(!sent.includes(115));
+  assert.ok(sent.every((t) => READ_ONLY.has(t)), `sent ${sent}`);
+  assert.ok(!sent.includes(115) && !sent.includes(123));
   assert.equal(sent.filter((t) => t === 32).length, 2); // device info retried when missed
   assert.deepEqual(out.records[0].samples, [60, 0, 70]); // 0xff = no reading
   assert.equal(out.files[0].size, 7200);
   assert.equal(out.files[0].complete, false); // only the first chunk arrived
   assert.equal(out.files[0].rri.slots, 3600);
-  assert.ok(out.other.some((o) => o.type === 123)); // undecoded replies kept raw
 });
 
 test('files phase ends at the cap even if the band never stops sending', async () => {

@@ -3,7 +3,7 @@
 // formats, and cross-checks Firmware v1.4.5 vs the verified v1.4.4 baseline.
 import { createLink } from './link.js';
 import { renderProgress } from './progress-view.js';
-import { load, save, merge, clearHistory, daysOf, KEY } from './store.js';
+import { load, save, merge, clearHistory, daysOf, EMPTY } from './store.js';
 import { esc, renderPipeline, renderDeviceStrip, renderVisualData, renderFirmwareAuditVisual } from './ui.js';
 import { renderProtocolSummary, renderShortTech, renderFirmwareAuditTech } from './raw.js';
 import { buildFirmwareAudit } from './audit.js';
@@ -19,7 +19,7 @@ const state = {
   busy: false,
   errors: 0,
   frames: [],
-  history: load(),
+  history: await load().catch(() => EMPTY), // unreadable store: persist() then refuses to overwrite it
 };
 
 function log(msg) {
@@ -186,6 +186,28 @@ async function guard(label, fn, btn) {
   }
 }
 
+let pending = []; // changes not on disk yet; replayed on the next save so a failed one is not lost
+/** Stored history plus unsaved changes. Re-reads because another open tab may have saved newer days. */
+const latest = async () => { const stored = await load(); return pending.reduce((h, apply) => apply(h), stored); };
+
+/** Apply `change` and save. A store we cannot read is never overwritten, and a failure is shown. */
+async function persist(change) {
+  pending = [...pending, change];
+  try {
+    const next = await latest();
+    await save(next);
+    state.history = next;
+    pending = [];
+    return true;
+  } catch (e) {
+    state.history = change(state.history);
+    log(`save: ${e}`);
+    status(`This browser could not save the data (${e.message}). Use menu > Export JSON now, before closing this page.`, 'error');
+    return false;
+  }
+}
+
+/** Resolves true only when data is saved and the band clock looks right. */
 async function runSync() {
   state.busy = true;
   state.step = 'syncing';
@@ -193,13 +215,17 @@ async function runSync() {
   renderStatusHeader();
   try {
     const res = await link.sync((s, info) => { status(`Syncing: ${s}`); renderProgress($('progress'), info); });
-    state.history = merge(state.history, res, $('log').textContent);
-    save(state.history);
     const beats = res.files.reduce((n, f) => n + (f.rri?.beats.length ?? 0), 0);
-    status(`Synced ${res.records.length} records, ${res.files.length} files, ${beats} heartbeat intervals.`, 'ok');
+    const logText = $('log').textContent;
+    const clean = (await persist((h) => merge(h, res, logText))) && res.clock?.ok !== false;
+    if (!pending.length) {
+      if (res.clock && !res.clock.ok) status(`Band clock looks wrong: its newest day is ${res.clock.day}, so the band was probably reset. This app never sets the clock. Press Disconnect, open NoiseFit once to set the time, then sync again. Days already saved here are kept.`, 'error');
+      else status(`Synced ${res.records.length} records, ${res.files.length} files, ${beats} heartbeat intervals.`, 'ok');
+    }
     for (const u of res.unknown) log(`undecoded ${u.label}: ${u.error} ${u.hex}`);
     setTimeout(() => renderProgress($('progress'), null), 2500);
     unsettle();
+    return clean;
   } finally {
     state.busy = false;
     state.step = link.connected ? 'ready' : 'idle';
@@ -213,9 +239,10 @@ async function runProbe() {
   buttons();
   try {
     const results = await link.probe((s) => status(`Reading settings: ${s}`));
-    state.history = { ...state.history, probes: { at: new Date().toISOString(), results } };
-    save(state.history);
-    status(`Settings read: ${results.filter((r) => r.replies.length).length}/${results.length} commands answered.`, 'ok');
+    const probes = { at: new Date().toISOString(), results };
+    const saved = await persist((h) => ({ ...h, probes }));
+    if (saved) status(`Settings read: ${results.filter((r) => r.replies.length).length}/${results.length} commands answered.`, 'ok');
+    return saved;
   } finally {
     state.busy = false;
     buttons();
@@ -224,8 +251,8 @@ async function runProbe() {
 }
 
 async function runAudit() {
-  await runSync();
-  await runProbe();
+  if (!(await runSync())) return; // keep the warning on screen
+  if (!(await runProbe())) return;
   const audit = currentAudit(currentDay().day);
   status(`Audit complete on firmware ${audit.liveFw || 'unknown'} — ${audit.counts.verified + audit.counts.changed}/7 areas verified.`, 'ok');
 }
@@ -233,9 +260,9 @@ async function runAudit() {
 async function connectAndPull() {
   status('Pick your Noise REP or Luna band in the Bluetooth window…');
   await link.connect();
-  status('Connected — starting live stream, syncing data and reading settings…');
+  status('Connected — starting live stream and syncing data…');
   await link.setLive(true);
-  await runAudit();
+  await runSync();
 }
 
 async function tryAutoConnect() {
@@ -243,9 +270,9 @@ async function tryAutoConnect() {
   try {
     const ok = await link.connectSaved();
     if (!ok) return;
-    status(`Reconnected to ${link.deviceName || 'saved band'} — running live sync & audit…`);
+    status(`Reconnected to ${link.deviceName || 'saved band'} — syncing…`);
     await link.setLive(true);
-    await runAudit();
+    await runSync();
   } catch (e) {
     log(`startup connect: ${e.message}`);
   }
@@ -314,16 +341,22 @@ document.addEventListener('keydown', (e) => {
   if (!$('logs').hidden) closeLogs();
 });
 
-$('export').onclick = () => download(`noiserep-luna-${new Date().toISOString().slice(0, 10)}.json`, localStorage.getItem(KEY) || '{}');
+const exportJson = () => download(`noiserep-luna-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(state.history));
+$('export').onclick = exportJson;
 $('capture').onclick = () => download(`noiserep-luna-capture-${new Date().toISOString().replace(/[:.]/g, '-')}.json`,
   JSON.stringify({ exported: new Date().toISOString(), frames: link.capture }));
 $('clear').onclick = () => {
   const dlg = $('confirmDlg');
   dlg.returnValue = '';
-  dlg.onclose = () => {
+  dlg.onclose = async () => {
     if (dlg.returnValue !== 'ok') return;
-    clearHistory();
-    state.history = load();
+    try {
+      state.history = await latest(); // unreadable store: stop here, before anything is deleted
+      exportJson(); // the band may no longer hold these days, so always leave a copy
+      await clearHistory();
+      pending = [];
+      state.history = await load();
+    } catch (e) { status(`Could not clear the cache: ${e.message}`, 'error'); return; }
     state.day = null;
     unsettle();
     renderAll();
@@ -333,6 +366,7 @@ $('clear').onclick = () => {
 };
 
 window.addEventListener('scroll', () => $('topbar').classList.toggle('scrolled', window.scrollY > 6), { passive: true });
+navigator.storage?.persist?.().catch(() => {}); // ask the browser not to evict saved history
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 buttons();
 renderAll();

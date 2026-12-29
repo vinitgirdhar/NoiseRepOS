@@ -76,4 +76,5 @@ in bursts with multi-hour gaps at night.
 
 ## Never send
 
-Restart (24), shutdown (26), unbind (23/28), OTA (144), factory, any SET_*, confirm (115).
+Restart (24), shutdown (26), unbind (23/28), OTA (144), factory, any SET_*, confirm (115 / 121),
+delete synced data (123). `Band.sendNow` in `noise.js` refuses everything outside `READ_ONLY`.

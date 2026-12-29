@@ -98,7 +98,7 @@
           <div class="menu-sep" role="separator"></div>
           <button id="clear" class="menu-item danger" role="menuitem">
             <svg class="ic"><use href="#i-trash"/></svg>
-            <span><b>Clear Cache</b><small>Wipe local data (band untouched)</small></span>
+            <span><b>Clear Cache</b><small>Saves a backup file, then wipes local data</small></span>
           </button>
         </div>
       </div>
@@ -135,7 +135,7 @@
 
       <div id="status" class="status-banner" data-tone="info" role="status" aria-live="polite">
         <svg class="ic"><use href="#i-info"/></svg>
-        <span class="status-txt">Close NoiseFit / Luna app first — the band talks to one app at a time. Supports Noise_REP_* &amp; Luna* bands.</span>
+        <span class="status-txt">Close NoiseFit / Luna app first — the band talks to one app at a time. Press Disconnect here before you open them again. Supports Noise_REP_* &amp; Luna* bands.</span>
       </div>
 
       <div id="progress" class="progress-slot"></div>
@@ -191,7 +191,7 @@
   <div class="sheet-head">
     <div>
       <h3 id="logsTitle">BLE Logs</h3>
-      <p class="muted small">Newest first · read-only session (115 / 121 confirm never sent)</p>
+      <p class="muted small">Newest first · read-only session (erase commands 115 / 121 / 123 are blocked)</p>
     </div>
     <button id="logsClose" class="icon-btn" title="Close"><svg class="ic"><use href="#i-x"/></svg></button>
   </div>
@@ -204,11 +204,11 @@
 <dialog id="confirmDlg" class="dlg">
   <form method="dialog">
     <div class="dlg-icon"><svg class="ic"><use href="#i-trash"/></svg></div>
-    <h3>Clear cached band data?</h3>
-    <p class="muted">Removes synced records stored in this browser. Data on the band itself is not touched — you can sync again.</p>
+    <h3>Delete all saved band data?</h3>
+    <p class="muted">Warning: this permanently deletes every synced day stored in this browser. A backup file downloads first. The band itself is not changed, but it keeps only recent days, so older days cannot be synced again.</p>
     <div class="dlg-actions">
       <button value="cancel" class="btn">Cancel</button>
-      <button value="ok" class="btn danger">Clear Cache</button>
+      <button value="ok" class="btn danger">Delete saved data</button>
     </div>
   </form>
 </dialog>
