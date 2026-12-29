@@ -573,3 +573,10 @@ test('multi-workout 355 commands, 363 live stream, 117/119 IDs, and 6f03 fixture
   assert.ok(!sentIds.includes(121), 'read-only workout fetch must NEVER send 121 confirm');
   await wClient.disconnect();
 });
+
+test('published browser bundle matches the source (run "npm run site" after SDK changes)', async () => {
+  const bundle = await import('../../testing-app/sdk/ble-sdk.js');
+  assert.deepEqual(Object.keys(bundle).sort(), Object.keys(sdk).sort());
+  assert.deepEqual([...bundle.SAFE_COMMANDS].sort(), [...sdk.SAFE_COMMANDS].sort());
+  for (const id of [48, 115, 121, 123]) assert.equal(bundle.SAFE_COMMANDS.has(id), false);
+});
