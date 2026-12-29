@@ -1,14 +1,24 @@
 {
   "name": "@noiserep/ble-sdk",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Zero-dependency TypeScript/ESM BLE SDK and health analytics engine for the Noise REP Band (Model R1).",
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
   },
+  "files": ["dist"],
   "scripts": {
+    "build": "tsc",
+    "prepack": "npm run build",
+    "site": "npm pack --pack-destination ../../../testing-app/sdk && npx -y esbuild@0.25.0 dist/index.js --bundle --format=esm --minify --outfile=../../../testing-app/sdk/ble-sdk.js",
     "example": "node examples/quickstart.mjs",
-    "test": "node --test ../../tests/run_tests.mjs"
+    "test": "node --test --test-force-exit ../../tests/run_tests.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2"
   }
 }

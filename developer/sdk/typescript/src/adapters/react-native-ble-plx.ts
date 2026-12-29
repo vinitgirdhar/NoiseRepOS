@@ -40,6 +40,9 @@ export interface BlePlxDevice {
   ): BlePlxSubscription;
 }
 
+// Declared here so the SDK builds without Node typings; absent on plain Hermes.
+declare const Buffer: { from(data: Uint8Array | string, encoding?: string): Uint8Array & { toString(encoding: string): string } } | undefined;
+
 function bytesToBase64(bytes: Uint8Array): string {
   if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('base64');
   let bin = '';
