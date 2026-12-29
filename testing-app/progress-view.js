@@ -57,7 +57,7 @@ function values(info, now) {
     chunks: `${num(info.chunks)} ${info.chunks === 1 ? 'chunk' : 'chunks'} · ${kb} KB received`,
     file: info.file ?? '',
     cap: Number.isFinite(info.filesCapMs) ? fmt(info.filesCapMs - inStage) : '--:--',
-    summary: `Synced in ${fmt(elapsed)} · ${num(info.records)} records · ${num(info.chunks)} chunks · ${num(info.beats)} beats`,
+    summary: `Synced in ${fmt(elapsed)} · ${num(info.records)} records · ${num(info.chunks)} ${info.chunks === 1 ? 'chunk' : 'chunks'} · ${num(info.beats)} beats`,
   };
 }
 

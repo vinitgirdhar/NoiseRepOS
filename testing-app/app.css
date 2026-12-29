@@ -1,5 +1,5 @@
 /* The web app: the black stretch of the strap. One steel clasp for controls, one that slides through the day. */
-#app{--hot:#ff5a1f;--dim:#b9b9b5;--line:#34343a;padding-block:12px clamp(56px,9vh,110px);min-height:100vh;scroll-margin-top:0}
+#app{--hot:#ff5a1f;--dim:#b9b9b5;--line:#34343a;padding-block:12px clamp(56px,9vh,110px);min-height:100vh;min-height:100svh;scroll-margin-top:0}
 #app button{border-radius:10px}
 #app h2{margin-top:clamp(20px,4vh,44px);max-width:none;font-size:clamp(2.3rem,5.2vw,4.8rem)}
 #app h3{font:800 clamp(20px,2vw,26px)/1.1 var(--display);letter-spacing:-.015em}
@@ -10,10 +10,9 @@
 .bar{display:flex;gap:8px;padding:8px;border-radius:20px;box-shadow:0 0 0 1px #6d7276,0 18px 26px -10px #000,0 4px 0 #70757a}
 .wells{flex:1;display:flex;gap:4px;padding:4px;border-radius:13px;background:rgba(20,4,0,.2);box-shadow:inset 0 5px 10px rgba(0,0,0,.55),inset 0 0 0 1px rgba(0,0,0,.4)}
 .wells button{flex:1 1 auto;min-height:44px;padding:0 4px;font:700 16px var(--display);color:#17191b}
-.wells button:hover{background:rgba(255,255,255,.35)}
-.wells [aria-selected=true],.wells [aria-selected=true]:hover{background:#160703;color:#fff;box-shadow:0 3px 0 #000,inset 0 1px 0 rgba(255,255,255,.2)}
+.wells [aria-selected=true]{background:#160703;color:#fff;box-shadow:0 3px 0 #000,inset 0 1px 0 rgba(255,255,255,.2)}
 .bar #connect{min-height:52px;padding:0 clamp(14px,2vw,26px);background:var(--hot);color:var(--ink);font:800 16px var(--display);border-radius:13px;box-shadow:0 3px 0 #8d2a06;transition:transform .09s,box-shadow .09s}
-.bar #connect:hover{background:#ff6f3a}.bar #connect:active{transform:translateY(2px);box-shadow:0 1px 0 #8d2a06}
+.bar #connect:active{transform:translateY(2px);box-shadow:0 1px 0 #8d2a06}
 .bar #connect:disabled{background:#17191b;color:#fff;box-shadow:none;cursor:default}
 .say{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;margin-top:4px}
 #status{flex:1 1 300px;max-width:62em;font-size:16px;font-weight:550;color:#dededb}
@@ -22,7 +21,7 @@
 #status[data-tone=error]{background:#ffd9c9;color:#3a0b00;border-radius:12px;padding:12px 16px;font-weight:650}
 #linked{display:flex;gap:8px}
 #app .own button,#linked button{min-height:46px;padding:0 18px;font-weight:650;font-size:15px;color:#fff;background:#0b0b0c;box-shadow:inset 0 0 0 1.5px #77797c}
-#app .own button:hover:not(:disabled),#linked button:hover{background:#f2f2f0;color:#111}
+#app .own button:active:not(:disabled),#linked button:active{background:#f2f2f0;color:#111}
 #app .own button:disabled{opacity:.45;cursor:default}
 
 /* sync progress: the strap being woven */
@@ -150,4 +149,47 @@
 .tech-table td{border:0;padding:0;overflow-wrap:anywhere}
 .tech-table td:not(:first-child)::before{content:attr(data-label) ": ";color:var(--dim)}
 }
-@media(max-width:480px){.spec-grid{grid-template-columns:minmax(0,1fr)}#readout{gap:14px 10px}.own div,.own button{flex:1 1 auto}}
+/* phones: the number and the strip share one screen, so you can read while you slide */
+@media(max-width:600px){
+.dock{padding-top:max(8px,env(safe-area-inset-top));padding-bottom:12px}
+.bar{padding:6px;border-radius:18px;gap:6px}.bar #connect{min-height:50px}
+#status{flex-basis:100%;font-size:15px;line-height:1.4}
+.say{gap:10px;margin-top:0}
+#linked{width:100%}#linked button{flex:1}
+#app h2{margin-top:20px;font-size:clamp(1.5rem,7vw,2.1rem)}
+#health{display:flex;flex-direction:column}
+.now,.now>div{display:contents}
+#app .cap{order:1;margin:14px 0 0;font-size:14px}
+#readout{order:2;margin-top:18px!important;gap:14px 10px}
+#visual{order:3}#health .own{order:4}
+#days{margin:12px calc(var(--gut)*-1) 0;padding-inline:var(--gut);overscroll-behavior-x:contain}
+.beat{padding-top:14px}.beat b{font-size:min(29vw,9rem)}.beat span{margin-top:8px;font-size:15px}
+.strip{height:clamp(180px,33svh,300px);margin-top:48px}
+.peak{top:-32px}
+.frame{top:-10px;bottom:-10px;width:46px;margin-left:-23px}
+.axis{margin-top:18px}
+.live{margin-top:14px;padding:14px 16px;gap:10px}
+.live p{flex-basis:100%;font-size:44px}
+.live dl{width:100%;justify-content:space-between;gap:8px}.live dt{font-size:13px}.live dd{font-size:18px}
+.halves,.signals,.rows{margin-top:44px}.halves{gap:40px}
+.huge{font-size:min(19vw,6rem)}
+.lane{grid-template-columns:100px minmax(0,1fr)}
+.spec-grid{grid-template-columns:minmax(0,1fr);gap:12px}
+.panel{margin-top:16px;padding:16px;border-radius:16px}
+.own div,.own button{flex:1 1 auto}
+}
+/* phones on their side: controls scroll away so the day gets the height */
+@media(max-height:480px){
+.dock{position:relative}
+.now{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.now .cap{font-size:14px;margin-top:8px}
+.beat{text-align:right;padding-top:0}.beat b{font-size:34svh}.beat span{margin-top:8px}
+.strip{height:52svh;margin-top:40px}.axis{margin-top:18px}
+}
+/* touch screens: less to repaint while the clasp moves */
+@media(pointer:coarse){.beat b{transition:none}.frame{filter:none}}
+@media(hover:hover){
+.wells button:not([aria-selected=true]):hover{background:rgba(255,255,255,.35)}
+.bar #connect:hover:not(:disabled){background:#ff6f3a}
+#app .own button:hover:not(:disabled),#linked button:hover{background:#f2f2f0;color:#111}
+}

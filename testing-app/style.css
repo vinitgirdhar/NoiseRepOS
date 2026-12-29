@@ -6,6 +6,7 @@ html{color-scheme:light;-webkit-text-size-adjust:100%;scroll-behavior:smooth}
 *{scrollbar-width:none}*::-webkit-scrollbar{display:none} /* no scroll bars anywhere; everything still scrolls */
 body{background:var(--strap);color:var(--ink);font:500 17px/1.5 -apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI Variable','Segoe UI',system-ui,sans-serif;overflow-x:clip}
 a{color:inherit;text-underline-offset:4px}
+a,button,summary,input{touch-action:manipulation}
 button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;-webkit-tap-highlight-color:transparent}
 :focus-visible{outline:3px solid currentColor;outline-offset:4px}
 #weave{position:fixed;inset:0;width:100%;height:100%;z-index:-1}
@@ -13,7 +14,6 @@ header,section,footer{padding-inline:max(var(--gut),env(safe-area-inset-left)) m
 .in{max-width:1320px;margin-inline:auto}
 header .in{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-top:max(14px,env(safe-area-inset-top))}
 header a{display:inline-flex;align-items:center;min-height:44px;font-weight:650;text-decoration:none}
-header a:hover{text-decoration:underline}
 nav{display:flex;gap:clamp(14px,3vw,30px)}
 .mark{font-family:var(--display);font-weight:800;font-size:19px}
 
@@ -27,9 +27,8 @@ h1 span{display:block}h1 i{display:inline-block;font-style:normal;will-change:tr
 .clasp{border-radius:26px;padding:12px 12px 0;background:linear-gradient(168deg,#f4f5f6,#b9bdc1 46%,#8f9499);box-shadow:0 0 0 1px #6d7276,0 26px 34px -14px rgba(60,8,0,.62),0 5px 0 #70757a}
 .pads{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:10px;border-radius:15px;box-shadow:inset 0 7px 14px rgba(30,4,0,.7),inset 0 0 0 1px rgba(30,4,0,.6);background:rgba(30,4,0,.16)}
 .pads button{height:clamp(116px,17vh,164px);padding:12px 6px;border-radius:10px;background:#160703;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:space-between;font:800 clamp(17px,1.5vw,21px)/1.2 var(--display);box-shadow:0 5px 0 #000,inset 0 1px 0 rgba(255,255,255,.2);transition:transform .09s,box-shadow .09s,background .12s;touch-action:manipulation}
-.pads button:hover{background:#2b0f07}
-.pads button:active,.pads .on,.pads .on:hover{transform:translateY(4px);box-shadow:0 1px 0 #000,inset 0 1px 0 rgba(255,255,255,.1)}
-.pads .on,.pads .on:hover{background:#ff5a1f;color:var(--ink);box-shadow:0 1px 0 #8d2a06,inset 0 2px 0 rgba(255,255,255,.35)}
+.pads button:active,.pads .on{transform:translateY(4px);box-shadow:0 1px 0 #000,inset 0 1px 0 rgba(255,255,255,.1)}
+.pads .on{background:#ff5a1f;color:var(--ink);box-shadow:0 1px 0 #8d2a06,inset 0 2px 0 rgba(255,255,255,.35)}
 .pads svg{flex:1;min-height:0;width:min(100%,150px);overflow:visible}
 .pads path{fill:none;stroke:#ff5a1f;stroke-width:5;stroke-linecap:round}
 .pads .on path{stroke:var(--ink)}
@@ -40,15 +39,19 @@ h1 span{display:block}h1 i{display:inline-block;font-style:normal;will-change:tr
 .screen code{font:600 15px/1.45 var(--mono);display:block;white-space:nowrap}.screen small{font:500 13px/1.45 var(--mono);color:#c9a394;display:block;white-space:nowrap}
 .lip button{min-height:56px;padding:0 20px;border-radius:10px;background:#17191b;color:#fff;font:800 16px var(--display);box-shadow:0 4px 0 #000;transition:transform .09s,box-shadow .09s}
 .lip button:active{transform:translateY(3px);box-shadow:0 1px 0 #000}
-.lip button:hover{background:#000}.lip button:disabled{opacity:.6;cursor:default}
+.lip button:disabled{opacity:.6;cursor:default}
 #note{margin-top:18px;font-weight:600;min-height:3em}
 .cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:clamp(18px,3vh,30px)}
 .cta a{flex:1 1 200px;max-width:300px;min-height:60px;display:grid;place-items:center;border-radius:12px;background:var(--ink);color:#fff;font:800 18px var(--display);text-decoration:none;box-shadow:0 5px 0 #000;transition:transform .09s,box-shadow .09s}
-.cta a:active{transform:translateY(4px);box-shadow:0 1px 0 #000}.cta a:hover{background:#2b0f07}
-.cta a+a{background:#f4f5f6;color:var(--ink);box-shadow:0 5px 0 #8f9499}.cta a+a:hover{background:#fff}.cta a+a:active{box-shadow:0 1px 0 #8f9499}
+.cta a:active{transform:translateY(4px);box-shadow:0 1px 0 #000}
+.cta a+a{background:#f4f5f6;color:var(--ink);box-shadow:0 5px 0 #8f9499}.cta a+a:active{box-shadow:0 1px 0 #8f9499}
 
 .dark{background:#0b0b0c;color:#f2f2f0;padding-block:clamp(56px,10vh,120px)}
 .gl .dark,.gl body{background:transparent}
+/* phones: weave.js supplies two pictures that repeat every 775px and scroll with the page */
+.tiled body{background:var(--strap) var(--weave) 0 0/100% 775px}
+.tiled .dark{background:#0b0b0c var(--weave-dark) 0 0/100% 775px;box-shadow:0 -12px 14px -8px rgba(30,4,0,.75),0 12px 14px -8px rgba(30,4,0,.75)}
+.tiled #weave{position:absolute;inset:0 0 auto}
 h2{font:850 clamp(2.1rem,5.6vw,5rem)/1 var(--display);letter-spacing:-.035em;max-width:13em;text-wrap:balance}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(36px,6vw,88px);align-items:start;margin-top:clamp(28px,5vh,56px)}
 .sig{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);column-gap:16px;align-items:center;padding:10px 0;font-weight:600}
@@ -82,7 +85,46 @@ dialog button+button{margin-top:10px;background:none;color:#b3140a;box-shadow:in
 footer{padding-bottom:max(28px,env(safe-area-inset-bottom))}
 footer .in{border-top:2px solid var(--ink);padding-top:18px;display:flex;flex-wrap:wrap;gap:6px 28px;justify-content:space-between;font-size:15px;font-weight:600}
 footer p{max-width:44em}footer a{display:inline-flex;align-items:center;min-height:44px}
+@media(max-width:900px){.cmd code{white-space:normal;overflow-wrap:anywhere;line-height:1.5;padding-block:10px}}
 @media(max-width:820px){.split,.two{grid-template-columns:minmax(0,1fr)}.split{gap:22px;margin-top:22px}pre{min-height:0}.tabs button{font-size:15px}}
-@media(max-width:520px){.lip{flex-direction:column}}
+/* phones: the whole hero fits one screen, and nothing hides off to the side */
+@media(max-width:600px){
+header .in{padding-top:max(6px,env(safe-area-inset-top))}
+.hero{padding-block:10px 40px}
+.split{margin-top:18px;gap:18px}
+.lead{font-size:17px}
+.cta{flex-wrap:nowrap;gap:10px;margin-top:16px}.cta a{flex:1 1 0;min-height:56px;padding:0 6px;font-size:clamp(13px,3.7vw,17px);text-align:center;line-height:1.15}
+.split>div:first-child{display:contents}
+#note{order:1;margin-top:-4px;font-size:16px;line-height:1.4;min-height:2.8em}
+.clasp{padding:10px 10px 0;border-radius:24px}
+.pads{padding:8px;gap:7px}.pads button{height:clamp(104px,18svh,140px)}
+.lip{gap:8px;padding-bottom:10px}
+.screen{padding:9px 11px}.screen code{font-size:14px}.screen small{font-size:12.5px}
+.lip button{flex:0 1 128px;padding:0 10px;font-size:15px;line-height:1.15}
+.dark,.sdk,.safe{padding-top:52px}
+h2{font-size:clamp(1.9rem,9vw,2.6rem)}
+.two{gap:30px;margin-top:22px}
+.sig{padding:7px 0}
+.kit{margin-inline:-6px}.kit div[role=tabpanel]{padding:12px}
+.cmd{align-items:stretch;padding:8px 8px 8px 12px}.cmd code{white-space:normal;overflow-wrap:anywhere;font:500 13px/1.5 var(--mono);align-self:center}
+pre{padding:14px 2px 4px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.kill{width:100%}.out{min-height:8em}
+dialog{padding:22px}
+}
 @media(max-width:374px){nav a:last-child{display:none}.tabs button{font-size:14px}}
+/* phones on their side */
+@media(max-height:480px){
+h1{font-size:min(17.6vw,27svh)}
+.split{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:28px;margin-top:14px;align-items:start}
+.lead{font-size:16px}.cta{margin-top:12px;gap:10px}.cta a{flex:1 1 0;min-height:48px;padding:0 6px;font-size:min(15px,1.85vw);text-align:center}
+.pads button{height:84px;padding:6px}#note{margin-top:14px;font-size:15px}
+.lip{gap:8px}.screen{padding:9px 11px}.screen code{font-size:14px}.screen small{font-size:12.5px}.lip button{flex:0 1 128px;padding:0 10px;font-size:15px;line-height:1.15}
+}
+@media(max-width:345px){.lip{flex-direction:column}.lip button{flex:none}}
+/* only where a pointer can hover: on touch screens a hover colour sticks after the tap */
+@media(hover:hover){
+header a:hover{text-decoration:underline}
+.pads button:not(.on):hover,.cta a:first-child:hover{background:#2b0f07}
+.lip button:hover{background:#000}.cta a+a:hover{background:#fff}
+}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}

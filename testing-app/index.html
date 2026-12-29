@@ -36,12 +36,23 @@
 </script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,100..900&display=swap">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="app.css">
+<link rel="modulepreload" href="app.js">
+<link rel="modulepreload" href="weave.js">
+<link rel="modulepreload" href="sdk/ble-sdk.js">
+<link rel="modulepreload" href="link.js">
+<link rel="modulepreload" href="noise.js">
+<link rel="modulepreload" href="store.js">
+<link rel="modulepreload" href="day.js">
+<link rel="modulepreload" href="ui.js">
+<link rel="modulepreload" href="raw.js">
+<link rel="modulepreload" href="audit.js">
+<link rel="modulepreload" href="progress-view.js">
 </head>
 <body>
 <canvas id="weave" aria-hidden="true"></canvas>
@@ -81,7 +92,7 @@
     <button id="connect">Connect</button>
   </div></div>
   <div class="say">
-    <p id="status" role="status" data-tone="info">Close NoiseFit or Luna first: the band talks to one app at a time. Syncing here only reads. It never erases your band.</p>
+    <p id="status" role="status" data-tone="info">Close NoiseFit or Luna first. Syncing only reads, it never erases your band.</p>
     <div id="linked" hidden><button id="live">Stop live</button><button id="disconnect">Disconnect</button></div>
   </div>
   <div id="progress"></div>

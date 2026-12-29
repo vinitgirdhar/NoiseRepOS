@@ -101,8 +101,9 @@ const KITS = {
   TypeScript: ['npm install https://noiserep-os.vercel.app/sdk/noiserep-ble-sdk-1.1.0.tgz', `import { NoiseRepClient, WebBluetoothAdapter }
   from '@noiserep/ble-sdk';
 
-const band = new NoiseRepClient(new WebBluetoothAdapter(), {
-  onLive: (s) => console.log(s.heart_rate, s.steps),
+const radio = new WebBluetoothAdapter();
+const band = new NoiseRepClient(radio, {
+  onLive: (s) => console.log(s.heart_rate),
 });
 
 await band.connect();       // from a click
