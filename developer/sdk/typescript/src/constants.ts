@@ -68,6 +68,7 @@ export const CMD = {
   REQUEST_FITNESS_SPORT_ID_LIST: 119,
   CONFIRM_FITNESS_SPORT_ID_LIST: 121,
   GET_FITNESS_NO_SLEEP_TYPE_ID_LIST: 122,
+  /** Makes the band delete synced data (NoiseFit: `ringExecutesDeleteDailyData`). Never part of a sync. */
   FITNESS_DATA_RECEPTION_STATUS: 123,
   PREPARE_OTA: 144,
   PHONE_SEND_BASIC_DATA_REPORT: 164,
@@ -275,3 +276,37 @@ export const READ_ONLY_PROBES: ReadonlyArray<readonly [id: number, label: string
   [250, 'settings summary'],
   [232, 'vibration intensity'],
 ];
+
+/**
+ * The only command ids the transport sends without opt-in: reads, the live stream (164) and
+ * workout control (355, used only by the workout methods). Everything else is refused, because
+ * 115 / 121 / 123 erase records, 48 changes the clock, 23 / 28 unbind and 144 starts an OTA.
+ */
+export const SAFE_COMMANDS: ReadonlySet<number> = new Set([
+  CMD.GET_DEVICE_INFO,
+  CMD.GET_FITNESS_TYPE_ID_LIST,
+  CMD.REQUEST_FITNESS_TYPE_ID,
+  CMD.GET_FITNESS_SPORT_ID_LIST,
+  CMD.REQUEST_FITNESS_SPORT_ID_LIST,
+  CMD.PHONE_SEND_BASIC_DATA_REPORT,
+  CMD.SET_RING_SPORT_STATUS,
+  CMD.GET_RING_SPORT_STATUS,
+  CMD.GET_RING_WEAR_STATUS,
+  ...READ_ONLY_PROBES.map(([id]) => id),
+]);
+
+/**
+ * Ids that delete data stored on the band. `115` / `121` drop one record each, the rest clear it.
+ * Even when unlocked through `allowCommands` they are sent only after `confirmErase` returns `true`.
+ */
+export const ERASE_COMMANDS: ReadonlySet<number> = new Set([
+  CMD.UNBIND_REQUEST,
+  CMD.UNBIND_REQUEST_CONFIRM,
+  CMD.CONFIRM_FITNESS_TYPE_ID,
+  CMD.CONFIRM_FITNESS_SPORT_ID_LIST,
+  CMD.FITNESS_DATA_RECEPTION_STATUS,
+]);
+
+/** Shown to the person wearing the band before any `ERASE_COMMANDS` id is sent. */
+export const ERASE_WARNING =
+  'All data on this band will be permanently deleted: sleep, steps, heart rate and workouts. This cannot be undone.';

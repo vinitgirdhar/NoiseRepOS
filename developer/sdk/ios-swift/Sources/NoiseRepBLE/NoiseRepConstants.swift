@@ -41,7 +41,7 @@ public enum NoiseRepProtocol {
     public static let reconnectMaxSeconds: TimeInterval = 30.0
 }
 
-public enum NoiseRepCommandID: UInt32 {
+public enum NoiseRepCommandID: UInt32, Sendable {
     case mtuRequestChange = 0
     case inquiryBindingStatus = 16
     case bindingCheck = 17
@@ -59,6 +59,7 @@ public enum NoiseRepCommandID: UInt32 {
     case getFitnessSportIdList = 117
     case requestFitnessSportIdList = 119
     case confirmFitnessSportIdList = 121
+    /// Makes the band delete synced data (NoiseFit: `ringExecutesDeleteDailyData`). Never part of a sync.
     case fitnessDataReceptionStatus = 123
     case phoneSendBasicDataReport = 164
     case reportBasicData = 165
@@ -67,6 +68,27 @@ public enum NoiseRepCommandID: UInt32 {
     case ringWearSportData = 363
     case getRingWearStatus = 420
     case fileInfoUpdate = 4097
+}
+
+extension NoiseRepCommandID {
+    /// The only ids the transport sends without opt-in: reads, the live stream (164) and workout
+    /// control (355). Everything else is refused, because 115 / 121 / 123 erase records and 48
+    /// changes the clock.
+    public static let safe: Set<NoiseRepCommandID> = [
+        .getDeviceInfo, .getDeviceBatteryStatus, .getFitnessTypeIdList, .requestFitnessTypeId,
+        .getFitnessSportIdList, .requestFitnessSportIdList, .phoneSendBasicDataReport,
+        .setRingSportStatus, .getRingSportStatus, .getRingWearStatus
+    ]
+
+    /// Ids that delete data stored on the band. Even when unlocked through `allowCommands` they are
+    /// sent only after `confirmErase` returns `true`.
+    public static let erase: Set<NoiseRepCommandID> = [
+        .confirmFitnessTypeId, .confirmFitnessSportIdList, .fitnessDataReceptionStatus
+    ]
+
+    /// Shown to the person wearing the band before any `erase` command is sent.
+    public static let eraseWarning =
+        "All data on this band will be permanently deleted: sleep, steps, heart rate and workouts. This cannot be undone."
 }
 
 public enum NoiseRepSportStatus: UInt32, Sendable {

@@ -39,7 +39,7 @@ import {
   type SportIdEntry,
 } from './decoder.ts';
 import { field, hex, tree, type ProtoTreeNode } from './protobuf.ts';
-import { NoiseRepTransport, type BleTransportAdapter } from './transport.ts';
+import { NoiseRepTransport, type BleTransportAdapter, type ConfirmErase } from './transport.ts';
 
 export type SyncStage = 'device' | 'index' | 'records' | 'controls' | 'files' | 'done';
 
@@ -116,6 +116,15 @@ export interface NoiseRepClientOptions {
   onMessage?: (msg: { t: number; type: number | null; tree: ProtoTreeNode[] | null; hex: string }) => void;
   maxCaptureFrames?: number;
   pollIntervalMs?: number;
+  /**
+   * Ids to permit on top of `SAFE_COMMANDS`, e.g. `[CMD.CONFIRM_FITNESS_TYPE_ID]` for an app that
+   * replaces NoiseFit. Anything not listed is refused with `UnsafeCommandError`.
+   */
+  allowCommands?: Iterable<number>;
+  /**
+   * Required for `ERASE_COMMANDS`: show the warning in a dialog, return `true` only on a clear yes.
+   */
+  confirmErase?: ConfirmErase;
 }
 
 export interface SyncOptions {
@@ -125,6 +134,7 @@ export interface SyncOptions {
   /**
    * Optional persistence hook. ONLY if provided and returning `true` will the client
    * send destructive `115 CONFIRM_FITNESS_TYPE_ID` after each record!
+   * Also needs `allowCommands: [CMD.CONFIRM_FITNESS_TYPE_ID]` and `confirmErase` on the client.
    * Omit or return `false` for 100% non-destructive read-only sync.
    */
   persistRecordAndAllowConfirm?: (record: FitnessRecord) => Promise<boolean> | boolean;
@@ -186,7 +196,7 @@ export class NoiseRepClient {
     this.maxCaptureFrames = options.maxCaptureFrames ?? 20_000;
     this.pollIntervalMs = options.pollIntervalMs ?? POLL_INTERVAL_MS;
 
-    this.transport = new NoiseRepTransport(adapter, this.log);
+    this.transport = new NoiseRepTransport(adapter, this.log, options.allowCommands, options.confirmErase);
     this.transport.onFrame = (dir, bytes) => {
       if (this.capture.length >= this.maxCaptureFrames) this.capture.shift();
       this.capture.push({ t: Date.now(), dir, type: safeType(bytes), hex: hex(bytes) });
@@ -476,6 +486,7 @@ export class NoiseRepClient {
     timestampSec?: number,
     options: { fetchDetails?: boolean; confirm?: boolean; waitMs?: number } = {},
   ): Promise<StopWorkoutResult> {
+    if (options.fetchDetails && options.confirm) await this.transport.authorize(CMD.CONFIRM_FITNESS_SPORT_ID_LIST);
     const status = await this.transitionWorkout(SPORT_STATUS.END, sportType, timestampSec);
     this.activeWorkoutType = null;
     const details = options.fetchDetails
@@ -487,11 +498,13 @@ export class NoiseRepClient {
   /**
    * Fetch queued workout records (`117 -> 119 -> 6f03`).
    * Defaults to strictly non-destructive (`confirm: false`, never sends `121 CONFIRM`)
-   * so the NoiseFit app will not lose queued workouts.
+   * so the NoiseFit app will not lose queued workouts. `confirm: true` also needs
+   * `allowCommands: [CMD.CONFIRM_FITNESS_SPORT_ID_LIST]` and `confirmErase` on the client.
    */
-  fetchWorkoutDetails(
+  async fetchWorkoutDetails(
     options: { confirm?: boolean; waitMs?: number } = {},
   ): Promise<WorkoutDetailsResult> {
+    if (options.confirm) await this.transport.authorize(CMD.CONFIRM_FITNESS_SPORT_ID_LIST);
     const waitMs = options.waitMs ?? 3_000;
     return this.exclusive(async () => {
       const rawBlocks: Uint8Array[] = [];
@@ -566,7 +579,8 @@ export class NoiseRepClient {
   }
 
   /** Synchronize historical metrics + pushed RRI files. Defaults to strictly read-only. */
-  sync(options: SyncOptions = {}): Promise<SyncResult> {
+  async sync(options: SyncOptions = {}): Promise<SyncResult> {
+    if (options.persistRecordAndAllowConfirm) await this.transport.authorize(CMD.CONFIRM_FITNESS_TYPE_ID);
     const onProgress = options.onProgress ?? (() => {});
     const fileWaitMs = options.fileWaitMs ?? FILE_IDLE_TIMEOUT_MS;
     const filesCapMs = options.filesCapMs ?? FILE_TOTAL_CAP_MS;
@@ -683,7 +697,7 @@ export class NoiseRepClient {
       stepDone = todo.length;
       stepTotal = todo.length;
       report('workout list / files', { stage: 'controls' });
-      await ask(cmd.ctl123(), 'ctl123');
+      // 117 alone triggers the file push. Never add 123: it makes the band delete synced data.
       await ask(cmd.ctl117(), 'ctl117');
 
       const filesDeadline = Date.now() + filesCapMs;

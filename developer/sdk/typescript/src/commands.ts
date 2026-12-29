@@ -75,12 +75,6 @@ export const cmd = {
       [9, encode([[3, sportIds]])],
     ]),
 
-  ctl123: (): Uint8Array =>
-    encode([
-      [1, CMD.FITNESS_DATA_RECEPTION_STATUS],
-      [9, encode([[28, 1]])],
-    ]),
-
   liveStart: (): Uint8Array =>
     encode([
       [1, CMD.PHONE_SEND_BASIC_DATA_REPORT],
@@ -104,7 +98,8 @@ export const cmd = {
 /**
  * Companion-app write & binding commands (optional for Noise REP R1 firmware 1.4.4,
  * recovered from NoiseFit APK `Wear.proto` / `SystemTime.proto` / `BindAccount.proto`).
- * Do NOT invoke automatically inside read-only tools.
+ * Do NOT invoke automatically inside read-only tools. The transport refuses these ids unless they
+ * are listed in `allowCommands`.
  */
 export const companionCmd = {
   inquiryBindingStatus: (): Uint8Array => encode([[1, CMD.INQUIRY_BINDING_STATUS]]),

@@ -4,6 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  CMD,
+  SAFE_COMMANDS,
+  UnsafeCommandError,
   cmd,
   companionCmd,
   decodePayload,
@@ -37,6 +40,7 @@ import {
   ACT_CHAR_UUID,
   READ_ONLY_PROBES,
 } from '../sdk/typescript/src/index.ts';
+import * as sdk from '../sdk/typescript/src/index.ts';
 
 const fx = (name) => new Uint8Array(readFileSync(new URL(`./fixtures/${name}`, import.meta.url)));
 const sum = (a) => a.reduce((x, y) => x + y, 0);
@@ -55,7 +59,6 @@ test('command builders match hardware capture byte-for-byte', () => {
     '08714a130a110a0d08ea0f100a181b2000280030001002',
   );
   assert.equal(hex(cmd.ctl117()), '08 75');
-  assert.equal(hex(cmd.ctl123()), '08 7b 4a 03 e0 01 01');
   assert.equal(hex(cmd.liveStart()), '08 a4 01 62 02 18 00');
   assert.equal(hex(cmd.liveStop()), '08 a4 01 62 02 18 01');
   assert.equal(hex(cmd.wearQuery()), '08 a4 03');
@@ -268,6 +271,14 @@ test('NoiseRepClient streams live, syncs read-only without 115, and allows opt-i
   assert.equal(ro.records.length, 19);
   assert.equal(ro.files[0].rri.slots, 3600);
   assert.ok(!sentCommands.includes(115));
+  assert.ok(!sentCommands.includes(123)); // "delete synced data": must never be part of a sync
+
+  // Asking for a destructive confirm without opting in fails before any byte is written
+  sentCommands.length = 0;
+  await assert.rejects(client.sync({ persistRecordAndAllowConfirm: () => true }), UnsafeCommandError);
+  await assert.rejects(client.fetchWorkoutDetails({ confirm: true }), UnsafeCommandError);
+  await assert.rejects(client.stopWorkout(2, 0, { fetchDetails: true, confirm: true }), UnsafeCommandError);
+  assert.deepEqual(sentCommands, []);
 
   // Verify READ_ONLY_PROBES safety invariant
   const dangerousIds = [0, 21, 23, 24, 26, 28, 48, 68, 69, 71, 73, 97, 115, 120, 121, 144, 355, 4098, 4105, 4107, 4109];
@@ -283,6 +294,54 @@ test('NoiseRepClient streams live, syncs read-only without 115, and allows opt-i
 
   await client.disconnect();
   assert.equal(client.connected, false);
+
+  // Explicit opt-in still works, for that one command only
+  const warnings = [];
+  const replacement = new NoiseRepClient(adapter, {
+    allowCommands: [CMD.CONFIRM_FITNESS_TYPE_ID],
+    confirmErase: async (warning, id) => { warnings.push([warning, id]); return true; },
+  });
+  await replacement.connect();
+  sentCommands.length = 0;
+  await replacement.sync({ fileWaitMs: 30, filesCapMs: 80, persistRecordAndAllowConfirm: () => true });
+  assert.ok(sentCommands.includes(115));
+  assert.ok(!sentCommands.includes(121) && !sentCommands.includes(123));
+  assert.deepEqual(warnings, [[sdk.ERASE_WARNING, 115]]); // one warning per sync, not one per record
+  await replacement.disconnect();
+});
+
+test('transport blocks erase, clock, unbind and OTA commands before any byte is written', async () => {
+  const written = [];
+  const adapter = { isConnected: () => true, writeCharacteristic: async (_, b) => written.push(b) };
+  const t = new NoiseRepTransport(adapter);
+  for (const id of [17, 18, 23, 24, 26, 28, 48, 68, 115, 121, 123, 144, 4098, 4109]) {
+    assert.ok(!SAFE_COMMANDS.has(id));
+    await assert.rejects(t.send(encode([[1, id]])), UnsafeCommandError, `command ${id} must be blocked`);
+  }
+  await assert.rejects(t.send(encode([[1, 32], [1, 24]])), UnsafeCommandError); // smuggled second id
+  await assert.rejects(t.send(new Uint8Array()), UnsafeCommandError);
+  assert.deepEqual(written, []);
+});
+
+test('an unlocked erase command still needs the user to accept the warning, every time', async () => {
+  assert.match(sdk.ERASE_WARNING, /permanently deleted.*cannot be undone/);
+  const written = [], asked = [];
+  let answer = false;
+  const adapter = { isConnected: () => true, writeCharacteristic: async (_, b) => { written.push(b); throw new Error('reached the radio'); } };
+  const wipe = encode([[1, 123]]);
+  const withoutPrompt = new NoiseRepTransport(adapter, undefined, [123]);
+  await assert.rejects(withoutPrompt.send(wipe), sdk.EraseNotConfirmedError);
+  const t = new NoiseRepTransport(adapter, undefined, [23, 28, 115, 121, 123], (_, id) => { asked.push(id); return answer; });
+  for (const no of [false, undefined, 'yes', 1]) { // only an explicit `true` counts
+    answer = no;
+    for (const id of sdk.ERASE_COMMANDS) await assert.rejects(t.send(encode([[1, id]])), sdk.EraseNotConfirmedError);
+  }
+  assert.deepEqual(written, []);
+  answer = true;
+  asked.length = 0;
+  await assert.rejects(t.send(wipe), /reached the radio/);
+  await assert.rejects(t.send(wipe), /reached the radio/);
+  assert.deepEqual(asked, [123, 123]); // a wipe asks again each time
 });
 
 test('derived vitals & daily readiness scores match Python reference', () => {

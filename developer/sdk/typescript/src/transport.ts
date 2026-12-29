@@ -2,12 +2,16 @@ import {
   ACK_END,
   ACK_START,
   ACT_CHAR_UUID,
+  CMD,
   DEFAULT_CHUNK_PAYLOAD_BYTES,
+  ERASE_COMMANDS,
+  ERASE_WARNING,
   RECV_TIMEOUT_MS,
+  SAFE_COMMANDS,
   WRITE_CHAR_UUID,
   WRITE_TIMEOUT_MS,
 } from './constants.ts';
-import { hex } from './protobuf.ts';
+import { fieldAll, hex } from './protobuf.ts';
 
 export type NotifyHandler = (charUuid: string, data: Uint8Array) => void;
 export type DisconnectHandler = () => void;
@@ -36,6 +40,25 @@ interface IncomingStream {
   parts: Map<number, Uint8Array>;
 }
 
+/** Thrown before any byte is written when a command could erase or change the band. */
+export class UnsafeCommandError extends Error {
+  constructor(id: number | string) {
+    super(`command ${id} blocked: it can erase or change the band. Opt in with allowCommands: [${id}]`);
+    this.name = 'UnsafeCommandError';
+  }
+}
+
+/** Show `warning` to the person wearing the band and return `true` only if they agreed. */
+export type ConfirmErase = (warning: string, commandId: number) => boolean | Promise<boolean>;
+
+/** Thrown before any byte is written when nobody accepted the erase warning. */
+export class EraseNotConfirmedError extends Error {
+  constructor(id: number) {
+    super(`command ${id} not sent: it deletes band data and the user did not accept the warning (confirmErase)`);
+    this.name = 'EraseNotConfirmedError';
+  }
+}
+
 const timeout = (ms: number, label: string): Promise<never> =>
   new Promise((_, reject) => setTimeout(() => reject(new Error(`timeout: ${label}`)), ms));
 
@@ -46,6 +69,9 @@ const timeout = (ms: number, label: string): Promise<never> =>
 export class NoiseRepTransport {
   private readonly adapter: BleTransportAdapter;
   private readonly log: (msg: string) => void;
+  private readonly allowed: ReadonlySet<number>;
+  private readonly confirmErase?: ConfirmErase;
+  private acceptedRecordErase = new Set<number>();
   private writeQueue: Promise<unknown> = Promise.resolve();
   private sendQueue: Promise<unknown> = Promise.resolve();
   private streams = new Map<string, IncomingStream>();
@@ -58,9 +84,26 @@ export class NoiseRepTransport {
   actListener: ((msg: Uint8Array) => void) | null = null;
   onFrame: ((dir: 'tx' | 'rx', bytes: Uint8Array) => void) | null = null;
 
-  constructor(adapter: BleTransportAdapter, log: (msg: string) => void = () => {}) {
+  /** `allowCommands`: ids to permit on top of `SAFE_COMMANDS`. Erase ids also need `confirmErase`. */
+  constructor(
+    adapter: BleTransportAdapter,
+    log: (msg: string) => void = () => {},
+    allowCommands: Iterable<number> = [],
+    confirmErase?: ConfirmErase,
+  ) {
     this.adapter = adapter;
     this.log = log;
+    this.allowed = new Set([...SAFE_COMMANDS, ...allowCommands]);
+    this.confirmErase = confirmErase;
+  }
+
+  /** Rejects ids that are not unlocked, and erase ids whose warning the user did not accept. */
+  async authorize(id: number): Promise<void> {
+    if (!this.allowed.has(id)) throw new UnsafeCommandError(id);
+    if (!ERASE_COMMANDS.has(id) || this.acceptedRecordErase.has(id)) return;
+    if ((await this.confirmErase?.(ERASE_WARNING, id)) !== true) throw new EraseNotConfirmedError(id);
+    // 115 / 121 go out once per saved record, so one answer covers them until the next connection.
+    if (id === CMD.CONFIRM_FITNESS_TYPE_ID || id === CMD.CONFIRM_FITNESS_SPORT_ID_LIST) this.acceptedRecordErase.add(id);
   }
 
   /** Serialize every GATT write (ACKs + command chunks share one BLE link queue). */
@@ -141,6 +184,10 @@ export class NoiseRepTransport {
   }
 
   private async sendNow(payload: Uint8Array, size: number, timeoutMs: number): Promise<void> {
+    const ids = fieldAll(payload, 1);
+    if (ids.length !== 1 || typeof ids[0] !== 'number') throw new UnsafeCommandError(ids.join('+') || '?');
+    await this.authorize(ids[0]);
+
     const n = Math.max(1, Math.ceil(payload.length / size));
     let resolveStart!: () => void;
     let rejectStart!: (err: Error) => void;
@@ -212,5 +259,6 @@ export class NoiseRepTransport {
   resetStreams(): void {
     this.streams.clear();
     this.queuedMessages.length = 0;
+    this.acceptedRecordErase = new Set();
   }
 }

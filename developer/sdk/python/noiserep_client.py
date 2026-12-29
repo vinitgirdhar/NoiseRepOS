@@ -5,19 +5,20 @@ Requires: Python 3.10+, `pip install bleak`
 Usage:
   python noiserep_client.py sync --out noiserep_sync.json
   python noiserep_client.py live --duration 30
-  python noiserep_client.py probe
+  python noiserep_client.py workout --sport OUTSIDE_RUN --duration 60
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
 import datetime as dt
+import inspect
 import json
 import struct
 import sys
 import time
 import zlib
-from typing import Any
+from typing import Any, Awaitable, Callable, Iterable
 
 BAND_PREFIX = "Noise_REP_"
 BAND_PREFIXES = ("Noise_REP_", "Luna", "LUNA")
@@ -28,6 +29,32 @@ ACT_UUID = "16186f03-0000-1000-8000-00807f9b34fb"
 
 ACK_START = bytes([0x00, 0x00, 0x01, 0x01])
 ACK_END = bytes([0x00, 0x00, 0x01, 0x00])
+
+# Ids the transport sends without opt-in: reads, live stream (164), workout control (355).
+# Everything else is refused: 115 / 121 / 123 erase records, 48 changes the clock,
+# 23 / 28 unbind, 144 starts an OTA.
+SAFE_COMMANDS = frozenset({
+    32, 33, 34, 70, 72, 96, 110, 112, 113, 117, 119, 122, 164, 214, 232, 250, 320,
+    355, 356, 420, 422, 477, 498, 730, 752, 755, 768, 774, 779, 780,
+})
+
+
+# Ids that delete data stored on the band. 115 / 121 drop one record each, the rest clear it.
+# Even when unlocked they are sent only after `confirm_erase` returns True.
+ERASE_COMMANDS = frozenset({23, 28, 115, 121, 123})
+ERASE_WARNING = (
+    "All data on this band will be permanently deleted: sleep, steps, heart rate and workouts. "
+    "This cannot be undone."
+)
+
+
+class UnsafeCommandError(ValueError):
+    """Raised before any byte is written when a command could erase or change the band."""
+
+
+class EraseNotConfirmedError(UnsafeCommandError):
+    """Raised before any byte is written when nobody accepted the erase warning."""
+
 
 METRICS = {
     0: "daily_activity", 2: "heart_rate", 4: "blood_oxygen", 8: "skin_temp",
@@ -189,10 +216,6 @@ def cmd_live(start: bool) -> bytes:
 
 def cmd_wear_query() -> bytes:
     return encode_proto([(1, 420)])
-
-
-def cmd_ctl123() -> bytes:
-    return encode_proto([(1, 123), (9, encode_proto([(28, 1)]))])
 
 
 def cmd_ctl117() -> bytes:
@@ -505,8 +528,21 @@ def parse_basic_live(buf: bytes) -> dict[str, Any] | None:
 # ---------------- Chunked BLE Transport ----------------
 
 class NoiseRepBandTransport:
-    def __init__(self, client):
+    def __init__(
+        self,
+        client,
+        allow_commands: Iterable[int] = (),
+        confirm_erase: Callable[[str, int], bool | Awaitable[bool]] | None = None,
+    ):
+        """`allow_commands`: ids to permit on top of SAFE_COMMANDS.
+
+        `confirm_erase(warning, command_id)` is required for ERASE_COMMANDS: show the warning to
+        the person wearing the band and return True only if they agreed.
+        """
         self.client = client
+        self.confirm_erase = confirm_erase
+        self.accepted_record_erase: set[int] = set()
+        self.allowed = SAFE_COMMANDS | frozenset(allow_commands)
         self.ack_start = asyncio.Event()
         self.nack = False
         self.streams: dict[str, dict] = {}
@@ -545,7 +581,26 @@ class NoiseRepBandTransport:
             await self.client.write_gatt_char(uuid, ACK_END, response=False)
             await self.msgs.put(full)
 
+    async def _confirm(self, cid: int) -> None:
+        if cid not in ERASE_COMMANDS or cid in self.accepted_record_erase:
+            return
+        answer = self.confirm_erase(ERASE_WARNING, cid) if self.confirm_erase else False
+        if inspect.isawaitable(answer):
+            answer = await answer
+        if answer is not True:
+            raise EraseNotConfirmedError(
+                f"command {cid} not sent: it deletes band data and the user did not accept the warning (confirm_erase)"
+            )
+        if cid in (115, 121):  # sent once per saved record, so one answer covers this connection
+            self.accepted_record_erase.add(cid)
+
     async def send(self, payload: bytes, size: int = 242, timeout: float = 6.0) -> None:
+        ids = field_all(payload, 1)
+        if len(ids) != 1 or ids[0] not in self.allowed:
+            raise UnsafeCommandError(
+                f"command {ids} blocked: it can erase or change the band. Opt in with allow_commands"
+            )
+        await self._confirm(ids[0])
         n = max(1, -(-len(payload) // size))
         self.ack_start.clear()
         self.nack = False
@@ -561,7 +616,7 @@ class NoiseRepBandTransport:
         return await asyncio.wait_for(self.msgs.get(), timeout=timeout)
 
 
-async def run_sync(transport: NoiseRepBandTransport) -> dict[str, Any]:
+async def run_sync(transport: NoiseRepBandTransport, file_wait: float = 12.0) -> dict[str, Any]:
     out: dict[str, Any] = {"device": None, "index": [], "records": [], "files": []}
     chunks: list[dict[str, Any]] = []
 
@@ -595,12 +650,12 @@ async def run_sync(transport: NoiseRepBandTransport) -> dict[str, Any]:
     for item in listed:
         await ask(cmd_series(113, item["date"], item["metric"]))
 
-    await ask(cmd_ctl123())
+    # 117 alone triggers the file push. Never add 123: it makes the band delete synced data.
     await ask(cmd_ctl117())
     deadline = time.monotonic() + 90.0
     while time.monotonic() < deadline:
         try:
-            raw = await transport.recv(min(12.0, deadline - time.monotonic()))
+            raw = await transport.recv(min(file_wait, deadline - time.monotonic()))
             d = decode_payload(raw)
             if d["kind"] == "file":
                 chunks.append(d)
@@ -668,7 +723,7 @@ async def main_async(args):
             print("Workout stopped:", decode_payload(await band.recv(6.0)))
 
 
-if __name__ == "__main__":
+def main() -> None:
     p = argparse.ArgumentParser(description="Noise REP Band BLE client (read-only / optional workout)")
     p.add_argument("mode", choices=["sync", "live", "workout"])
     p.add_argument("--out", help="Output JSON file for sync")
@@ -677,3 +732,7 @@ if __name__ == "__main__":
     p.add_argument("--scan-timeout", type=float, default=15.0)
     ns = p.parse_args()
     asyncio.run(main_async(ns))
+
+
+if __name__ == "__main__":
+    main()

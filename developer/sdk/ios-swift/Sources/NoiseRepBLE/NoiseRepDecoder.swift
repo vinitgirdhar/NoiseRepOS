@@ -89,13 +89,6 @@ public enum NoiseRepCommands {
         ])
     }
 
-    public static func ctl123() -> Data {
-        ProtoWire.encode([
-            (1, .int(Int(NoiseRepCommandID.fitnessDataReceptionStatus.rawValue))),
-            (9, .bytes(ProtoWire.encode([(28, .int(1))])))
-        ])
-    }
-
     public static func liveStart() -> Data {
         ProtoWire.encode([
             (1, .int(Int(NoiseRepCommandID.phoneSendBasicDataReport.rawValue))),

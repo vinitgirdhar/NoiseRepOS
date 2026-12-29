@@ -40,7 +40,15 @@ public final class NoiseRepManager: NSObject, @unchecked Sendable {
     public var onWearStatus: (@Sendable (Bool) -> Void)?
     public var onLog: (@Sendable (String) -> Void)?
 
-    public init(restoreIdentifier: String? = "com.noiserep.ble.restore") {
+    /// `allowCommands`: ids to permit on top of `NoiseRepCommandID.safe`, e.g. `[.setSystemTime]`.
+    /// Anything else is refused with `NoiseRepError.unsafeCommand` before a byte is written.
+    /// `confirmErase` is required for `NoiseRepCommandID.erase`: show the warning in an alert and
+    /// return `true` only if the user agreed.
+    public init(
+        restoreIdentifier: String? = "com.noiserep.ble.restore",
+        allowCommands: Set<NoiseRepCommandID> = [],
+        confirmErase: NoiseRepTransport.EraseConfirmation? = nil
+    ) {
         super.init()
         var options: [String: Any] = [CBCentralManagerOptionShowPowerAlertKey: true]
         if let restoreIdentifier {
@@ -52,6 +60,8 @@ public final class NoiseRepManager: NSObject, @unchecked Sendable {
                 guard let self else { throw NoiseRepError.notConnected }
                 try await self.enqueueCharacteristicWrite(uuid: uuid, data: bytes)
             },
+            allowCommands: allowCommands,
+            confirmErase: confirmErase,
             log: { [weak self] msg in self?.onLog?(msg) }
         )
         Task {
@@ -92,6 +102,7 @@ public final class NoiseRepManager: NSObject, @unchecked Sendable {
     }
 
     /// Optional clock sync (fixes 2002-03-01 RTC on freshly unpaired bands).
+    /// Changes the band, so it needs `allowCommands: [.setSystemTime]`.
     public func syncClockNow(use12HourFormat: Bool = false) async throws {
         let now = Date()
         let epochSec = UInt64(now.timeIntervalSince1970)
@@ -189,6 +200,7 @@ public final class NoiseRepManager: NSObject, @unchecked Sendable {
         fetchDetails: Bool = false,
         confirm: Bool = false
     ) async throws -> StopWorkoutResult {
+        if fetchDetails && confirm { try await transport.authorize(.confirmFitnessSportIdList) }
         let rawType = sportType?.rawValue ?? activeWorkoutType ?? NoiseRepSportType.outsideWalk.rawValue
         let msg = try await sendAndMatch(
             payload: NoiseRepCommands.workoutControl(
@@ -238,8 +250,10 @@ public final class NoiseRepManager: NSObject, @unchecked Sendable {
     }
 
     /// Fetch queued workout records (`117 -> 119 -> 6f03`).
-    /// Never sends `121` (`CONFIRM_FITNESS_SPORT_ID_LIST`) unless `confirm: true`.
+    /// Never sends `121` (`CONFIRM_FITNESS_SPORT_ID_LIST`) unless `confirm: true`, which also
+    /// needs `allowCommands: [.confirmFitnessSportIdList]` and `confirmErase`.
     public func fetchWorkoutDetails(confirm: Bool = false, waitSeconds: TimeInterval = 3.0) async throws -> WorkoutHistoryResult {
+        if confirm { try await transport.authorize(.confirmFitnessSportIdList) }
         guard peripheral?.state == .connected else { throw NoiseRepError.notConnected }
         guard !isBusy else { throw NoiseRepError.busy }
         isBusy = true
@@ -305,10 +319,12 @@ public final class NoiseRepManager: NSObject, @unchecked Sendable {
 
     /// Full read-only (default) or opt-in confirmed history sync.
     /// Pauses 10s poll timer, stops live push, drains 1.5s, syncs, and resumes live push.
+    /// `persistAndAllowConfirm` also needs `allowCommands: [.confirmFitnessTypeId]` and `confirmErase`.
     public func syncHistory(
         onProgress: (@Sendable (SyncProgress) -> Void)? = nil,
         persistAndAllowConfirm: (@Sendable (FitnessRecord) async -> Bool)? = nil
     ) async throws -> SyncResult {
+        if persistAndAllowConfirm != nil { try await transport.authorize(.confirmFitnessTypeId) }
         guard peripheral?.state == .connected else { throw NoiseRepError.notConnected }
         guard !isBusy else { throw NoiseRepError.busy }
         isBusy = true
@@ -402,7 +418,7 @@ public final class NoiseRepManager: NSObject, @unchecked Sendable {
         }
 
         onProgress?(SyncProgress(stage: .controls, label: "Workout list / files", done: allRecords.count, total: allRecords.count, chunks: 0, bytes: 0))
-        _ = await ask(NoiseRepCommands.ctl123(), label: "ctl123")
+        // 117 alone triggers the file push. Never add 123: it makes the band delete synced data.
         _ = await ask(NoiseRepCommands.ctl117(), label: "ctl117")
 
         let fileCapDeadline = Date().addingTimeInterval(NoiseRepProtocol.fileTotalCapSeconds)

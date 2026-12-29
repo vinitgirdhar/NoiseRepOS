@@ -6,6 +6,8 @@ import Foundation
 public actor NoiseRepTransport {
     public typealias WriteHandler = @Sendable (_ charUUID: CBUUID, _ bytes: Data) async throws -> Void
     public typealias LogHandler = @Sendable (String) -> Void
+    /// Show `warning` to the person wearing the band and return `true` only if they agreed.
+    public typealias EraseConfirmation = @Sendable (_ warning: String, _ command: NoiseRepCommandID) async -> Bool
 
     private struct StreamBuffer {
         let expectedChunks: Int
@@ -14,6 +16,9 @@ public actor NoiseRepTransport {
 
     private let writer: WriteHandler
     private let log: LogHandler
+    private let allowed: Set<NoiseRepCommandID>
+    private let confirmErase: EraseConfirmation?
+    private var acceptedRecordErase: Set<NoiseRepCommandID> = []
     private var streams: [CBUUID: StreamBuffer] = [:]
     private var messageQueue: [Data] = []
     private var waiters: [(id: UUID, cont: CheckedContinuation<Data, Error>)] = []
@@ -26,9 +31,28 @@ public actor NoiseRepTransport {
     public var actHandler: (@Sendable (Data) -> Void)?
     public var onFrame: (@Sendable (_ dir: String, _ bytes: Data) -> Void)?
 
-    public init(writer: @escaping WriteHandler, log: @escaping LogHandler = { _ in }) {
+    /// `allowCommands`: ids to permit on top of `NoiseRepCommandID.safe`. Erase ids also need `confirmErase`.
+    public init(
+        writer: @escaping WriteHandler,
+        allowCommands: Set<NoiseRepCommandID> = [],
+        confirmErase: EraseConfirmation? = nil,
+        log: @escaping LogHandler = { _ in }
+    ) {
         self.writer = writer
         self.log = log
+        self.allowed = NoiseRepCommandID.safe.union(allowCommands)
+        self.confirmErase = confirmErase
+    }
+
+    /// Throws for ids that are not unlocked, and for erase ids whose warning the user did not accept.
+    public func authorize(_ id: NoiseRepCommandID) async throws {
+        guard allowed.contains(id) else { throw NoiseRepError.unsafeCommand(Int(id.rawValue)) }
+        guard NoiseRepCommandID.erase.contains(id), !acceptedRecordErase.contains(id) else { return }
+        guard let confirmErase, await confirmErase(NoiseRepCommandID.eraseWarning, id) else {
+            throw NoiseRepError.eraseNotConfirmed(Int(id.rawValue))
+        }
+        // 115 / 121 go out once per saved record, so one answer covers them until the next connection.
+        if id != .fitnessDataReceptionStatus { acceptedRecordErase.insert(id) }
     }
 
     public func setIdleHandler(_ handler: (@Sendable (Data) -> Void)?) {
@@ -106,6 +130,11 @@ public actor NoiseRepTransport {
     }
 
     public func send(_ payload: Data, maxChunkPayload: Int = NoiseRepProtocol.defaultChunkPayloadBytes) async throws {
+        let rawId = ProtoWire.optionalIntField(payload, 1) ?? -1
+        guard ProtoWire.fieldAll(payload, 1).count == 1,
+              let id = UInt32(exactly: rawId).flatMap(NoiseRepCommandID.init(rawValue:))
+        else { throw NoiseRepError.unsafeCommand(rawId) }
+        try await authorize(id)
         while sendBusy {
             await withCheckedContinuation { cont in sendWaiters.append(cont) }
         }
@@ -196,6 +225,7 @@ public actor NoiseRepTransport {
     public func resetStreams() {
         streams.removeAll()
         messageQueue.removeAll()
+        acceptedRecordErase.removeAll()
         if let ack = activeAck {
             activeAck = nil
             ack.cont.resume(throwing: NoiseRepError.notConnected)
