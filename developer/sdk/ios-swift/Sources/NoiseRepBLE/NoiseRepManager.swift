@@ -128,6 +128,57 @@ public final class NoiseRepManager: NSObject, @unchecked Sendable {
         return nil
     }
 
+    /// Send a command, require a reply, and turn a non-zero band status into an error.
+    private func request(_ payload: Data) async throws -> Data {
+        let id = ProtoWire.intField(payload, 1)
+        guard let reply = try await sendAndMatch(payload: payload, expectedType: id) else {
+            throw NoiseRepError.timeout("reply to command \(id)")
+        }
+        let status = ProtoWire.intField(reply, 100)
+        guard status == 0 else { throw NoiseRepError.commandRefused(id: id, status: status) }
+        return reply
+    }
+
+    /// Saved buzz strength (`232`).
+    public func getVibration() async throws -> NoiseRepVibrationLevel? {
+        let reply = try await request(NoiseRepCommands.readProbe(commandId: Int(NoiseRepCommandID.getVibrationIntensity.rawValue)))
+        return ProtoWire.sub(reply, 15)
+            .flatMap { ProtoWire.optionalIntField($0, 9) }
+            .flatMap(NoiseRepVibrationLevel.init(rawValue:))
+    }
+
+    /// Save buzz strength (`233`). The band confirms with one short buzz, except for `.off`.
+    public func setVibration(_ level: NoiseRepVibrationLevel) async throws {
+        _ = try await request(NoiseRepCommands.setVibration(level))
+    }
+
+    /// Buzz the band once. The protocol has no separate "buzz" command: the band buzzes when its
+    /// strength is set, so `buzz(.hard)` also saves `.hard`. Without a level the saved one is re-sent.
+    @discardableResult
+    public func buzz(_ level: NoiseRepVibrationLevel? = nil) async throws -> NoiseRepVibrationLevel {
+        var target = level
+        if target == nil { target = try await getVibration() }
+        guard let target, target != .off else { throw NoiseRepError.vibrationOff }
+        try await setVibration(target)
+        return target
+    }
+
+    /// "Find my band" (`161`). From the vendor schema; not yet confirmed on a real band.
+    public func findBand() async throws {
+        _ = try await request(NoiseRepCommands.readProbe(commandId: Int(NoiseRepCommandID.findWear.rawValue)))
+    }
+
+    /// Raw buzz duration (`727`). Unit unknown; the band may answer "not supported".
+    public func getVibrationTime() async throws -> Int? {
+        let reply = try await request(NoiseRepCommands.readProbe(commandId: Int(NoiseRepCommandID.getVibrationIntensityTime.rawValue)))
+        return ProtoWire.sub(reply, 15).flatMap { ProtoWire.optionalIntField($0, 37) }
+    }
+
+    /// Set raw buzz duration (`728`). Needs `allowCommands: [.setVibrationIntensityTime]`.
+    public func setVibrationTime(_ value: Int) async throws {
+        _ = try await request(NoiseRepCommands.setVibrationTime(value))
+    }
+
     /// Read-only query of current on-band workout status (`356 GET_RING_SPORT_STATUS`).
     public func getWorkoutStatus() async throws -> RingSportStatus? {
         guard let msg = try await sendAndMatch(

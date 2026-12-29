@@ -124,6 +124,22 @@ public enum NoiseRepCommands {
         ])
     }
 
+    /// Set buzz strength (`233`). The band answers with one short buzz at that strength.
+    public static func setVibration(_ level: NoiseRepVibrationLevel) -> Data {
+        ProtoWire.encode([
+            (1, .int(Int(NoiseRepCommandID.setVibrationIntensity.rawValue))),
+            (15, .bytes(ProtoWire.encode([(9, .int(level.rawValue))])))
+        ])
+    }
+
+    /// Set buzz duration (`728`, unit unknown, untested on this band).
+    public static func setVibrationTime(_ value: Int) -> Data {
+        ProtoWire.encode([
+            (1, .int(Int(NoiseRepCommandID.setVibrationIntensityTime.rawValue))),
+            (15, .bytes(ProtoWire.encode([(37, .int(value))])))
+        ])
+    }
+
     /// Destructively confirm delivery of one record (allows band flash cleanup).
     public static func confirmFitnessRecord(date: BandDate, metricId: Int) -> Data {
         series(cmdType: Int(NoiseRepCommandID.confirmFitnessTypeId.rawValue), date: date, metricId: metricId)

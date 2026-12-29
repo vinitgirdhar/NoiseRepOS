@@ -6,6 +6,7 @@ Usage:
   python noiserep_client.py sync --out noiserep_sync.json
   python noiserep_client.py live --duration 30
   python noiserep_client.py workout --sport OUTSIDE_RUN --duration 60
+  python noiserep_client.py buzz --level hard
 """
 from __future__ import annotations
 
@@ -30,12 +31,13 @@ ACT_UUID = "16186f03-0000-1000-8000-00807f9b34fb"
 ACK_START = bytes([0x00, 0x00, 0x01, 0x01])
 ACK_END = bytes([0x00, 0x00, 0x01, 0x00])
 
-# Ids the transport sends without opt-in: reads, live stream (164), workout control (355).
+# Ids the transport sends without opt-in: reads, live stream (164), workout control (355) and
+# buzz (161 / 233), each used only by its own function.
 # Everything else is refused: 115 / 121 / 123 erase records, 48 changes the clock,
 # 23 / 28 unbind, 144 starts an OTA.
 SAFE_COMMANDS = frozenset({
-    32, 33, 34, 70, 72, 96, 110, 112, 113, 117, 119, 122, 164, 214, 232, 250, 320,
-    355, 356, 420, 422, 477, 498, 730, 752, 755, 768, 774, 779, 780,
+    32, 33, 34, 70, 72, 96, 110, 112, 113, 117, 119, 122, 161, 164, 214, 232, 233, 250,
+    320, 355, 356, 420, 422, 477, 498, 727, 730, 752, 755, 768, 774, 779, 780,
 })
 
 
@@ -70,6 +72,9 @@ ARRAY_LAYOUT = {
     12: (3, 1, 1.0), 14: (2, 1, 1.0), 18: (2, 1, 1.0), 19: (2, 1, 1.0),
     21: (3, 1, 1.0), 22: (3, 1, 1.0), 23: (3, 1, 1.0), 27: (2, 1, 1.0),
 }
+
+# Buzz strength as stored on the band (NoiseFit's Level 1 / 2 / 3 / Off).
+VIBRATION_LEVELS = {"light": 0, "medium": 1, "hard": 2, "off": 3}
 
 SPORT_STATUS = {"NONE": 0, "START": 1, "PAUSE": 2, "RESUME": 3, "END": 4}
 SPORT_TYPES = {
@@ -228,6 +233,20 @@ def cmd_request_sport_ids(sport_ids: bytes) -> bytes:
 
 def cmd_ring_sport_status() -> bytes:
     return encode_proto([(1, 356)])
+
+
+def cmd_get_vibration() -> bytes:
+    return encode_proto([(1, 232)])
+
+
+def cmd_set_vibration(level: str) -> bytes:
+    """Set buzz strength. The band answers with one short buzz at that strength."""
+    return encode_proto([(1, 233), (15, encode_proto([(9, VIBRATION_LEVELS[level])]))])
+
+
+def cmd_find_band() -> bytes:
+    """From the vendor schema; not yet confirmed on a real band."""
+    return encode_proto([(1, 161)])
 
 
 def cmd_workout_control(status: int, sport_type: int, timestamp_sec: int | None = None) -> bytes:
@@ -616,6 +635,40 @@ class NoiseRepBandTransport:
         return await asyncio.wait_for(self.msgs.get(), timeout=timeout)
 
 
+async def request(transport: NoiseRepBandTransport, payload: bytes, timeout: float = 6.0) -> bytes:
+    """Send a command, wait for its reply and raise if the band refuses it."""
+    cid = field(payload, 1)
+    await transport.send(payload)
+    deadline = time.monotonic() + timeout
+    while True:
+        reply = await transport.recv(max(0.05, deadline - time.monotonic()))
+        if field(reply, 1) == cid:
+            break
+    status = field(reply, 100, 0)
+    if status:
+        raise RuntimeError(f"band refused command {cid} (status {status})")
+    return reply
+
+
+async def get_vibration(transport: NoiseRepBandTransport) -> str | None:
+    menu = sub(await request(transport, cmd_get_vibration()), 15)
+    value = field(menu, 9) if menu else None
+    return next((name for name, v in VIBRATION_LEVELS.items() if v == value), None)
+
+
+async def buzz(transport: NoiseRepBandTransport, level: str | None = None) -> str:
+    """Buzz once. The band buzzes when its strength is set, so this also saves `level`."""
+    target = level or await get_vibration(transport)
+    if target in (None, "off"):
+        raise ValueError("vibration is off on the band; pass light, medium or hard")
+    await request(transport, cmd_set_vibration(target))
+    return target
+
+
+async def find_band(transport: NoiseRepBandTransport) -> None:
+    await request(transport, cmd_find_band())
+
+
 async def run_sync(transport: NoiseRepBandTransport, file_wait: float = 12.0) -> dict[str, Any]:
     out: dict[str, Any] = {"device": None, "index": [], "records": [], "files": []}
     chunks: list[dict[str, Any]] = []
@@ -708,6 +761,11 @@ async def main_async(args):
                 except asyncio.TimeoutError:
                     await band.send(cmd_wear_query())
             await band.send(cmd_live(False))
+        elif args.mode == "buzz":
+            print("Before:", await get_vibration(band))
+            print("Buzzed:", await buzz(band, args.level))
+        elif args.mode == "find":
+            await find_band(band)
         elif args.mode == "workout":
             sport_id = SPORT_TYPES.get(args.sport.upper(), int(args.sport) if args.sport.isdigit() else 2)
             await band.send(cmd_workout_control(SPORT_STATUS["START"], sport_id))
@@ -725,7 +783,8 @@ async def main_async(args):
 
 def main() -> None:
     p = argparse.ArgumentParser(description="Noise REP Band BLE client (read-only / optional workout)")
-    p.add_argument("mode", choices=["sync", "live", "workout"])
+    p.add_argument("mode", choices=["sync", "live", "workout", "buzz", "find"])
+    p.add_argument("--level", choices=["light", "medium", "hard"], help="Buzz strength; also saved on the band")
     p.add_argument("--out", help="Output JSON file for sync")
     p.add_argument("--duration", type=int, default=30, help="Seconds to stream in live/workout mode")
     p.add_argument("--sport", default="OUTSIDE_MOVE", help="Workout type name (SPORT_TYPES) or numeric SEInfoWearSportType id")

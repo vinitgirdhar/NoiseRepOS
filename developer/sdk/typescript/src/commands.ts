@@ -1,4 +1,4 @@
-import { CMD, SPORT_STATUS, type SportStatusCode, type SportTypeId } from './constants.ts';
+import { CMD, SPORT_STATUS, VIBRATION_LEVELS, type SportStatusCode, type SportTypeId, type VibrationLevel } from './constants.ts';
 import { encode, encodeFloat32, zigzagEncode32 } from './protobuf.ts';
 
 export interface BandDateInput {
@@ -92,6 +92,9 @@ export const cmd = {
 
   wearQuery: (): Uint8Array => encode([[1, CMD.GET_RING_WEAR_STATUS]]),
 
+  getVibration: (): Uint8Array => encode([[1, CMD.GET_VIBRATION_INTENSITY]]),
+  getVibrationTime: (): Uint8Array => encode([[1, CMD.GET_VIBRATION_INTENSITY_TIME]]),
+
   readProbe: (id: number): Uint8Array => encode([[1, id]]),
 };
 
@@ -173,6 +176,24 @@ export const companionCmd = {
       [6, encode([[5, merged]])],
     ]);
   },
+
+  /** Set buzz strength (`233`). The band answers with one short buzz at that strength. */
+  setVibration: (level: VibrationLevel): Uint8Array => {
+    if (!Object.hasOwn(VIBRATION_LEVELS, level)) throw new RangeError(`unknown vibration level: ${level}`);
+    return encode([
+      [1, CMD.SET_VIBRATION_INTENSITY],
+      [15, encode([[9, VIBRATION_LEVELS[level]]])],
+    ]);
+  },
+
+  /** Set buzz duration (`728`, unit unknown, untested on this band). */
+  setVibrationTime: (value: number): Uint8Array =>
+    encode([
+      [1, CMD.SET_VIBRATION_INTENSITY_TIME],
+      [15, encode([[37, value]])],
+    ]),
+
+  findBand: (): Uint8Array => encode([[1, CMD.FIND_WEAR]]),
 
   /** Destructively confirm delivery of one historical `(date, metricId)` record. */
   confirmFitnessRecord: (date: BandDateInput, metricId: number): Uint8Array =>

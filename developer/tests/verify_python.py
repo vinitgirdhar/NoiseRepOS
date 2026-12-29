@@ -109,5 +109,17 @@ async def check_safety():
     assert asked == [(nr.ERASE_WARNING, cid) for cid in (115, 123, 123)]  # a wipe asks every time
 
 
+async def check_vibration():
+    assert nr.cmd_get_vibration().hex(" ") == "08 e8 01"
+    assert [nr.cmd_set_vibration(v)[-1] for v in ("light", "medium", "hard", "off")] == [0, 1, 2, 3]
+    assert nr.cmd_set_vibration("hard").hex(" ") == "08 e9 01 7a 02 48 02"
+    band = FakeBand()
+    band.transport = nr.NoiseRepBandTransport(band)
+    assert await nr.buzz(band.transport, "medium") == "medium"
+    await nr.find_band(band.transport)
+    assert band.sent == [233, 161]
+
+
 asyncio.run(check_safety())
+asyncio.run(check_vibration())
 print("Python SDK fixture verification: ALL CHECKS PASSED")

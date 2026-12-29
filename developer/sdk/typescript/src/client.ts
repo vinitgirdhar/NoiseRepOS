@@ -15,8 +15,10 @@ import {
   REPLY_TIMEOUT_MS,
   SPORT_STATUS,
   SPORT_TYPES,
+  VIBRATION_LEVELS,
   type SportStatusCode,
   type SportTypeId,
+  type VibrationLevel,
 } from './constants.ts';
 import {
   assembleFiles,
@@ -38,7 +40,7 @@ import {
   type SportDetail6f03,
   type SportIdEntry,
 } from './decoder.ts';
-import { field, hex, tree, type ProtoTreeNode } from './protobuf.ts';
+import { field, hex, sub, tree, type ProtoTreeNode } from './protobuf.ts';
 import { NoiseRepTransport, type BleTransportAdapter, type ConfirmErase } from './transport.ts';
 
 export type SyncStage = 'device' | 'index' | 'records' | 'controls' | 'files' | 'done';
@@ -408,6 +410,60 @@ export class NoiseRepClient {
     });
     this.workoutControlQueue = run.catch(() => {});
     return run;
+  }
+
+  /** Send a command, require a reply, and turn a non-zero band status into an error. */
+  private async request(payload: Uint8Array): Promise<Uint8Array> {
+    const id = field(payload, 1) as number;
+    const reply = await this.sendAndMatch(payload, id);
+    if (!reply) throw new Error(`no reply to command ${id}`);
+    const status = field(reply, 100, 0);
+    if (status !== 0) throw new Error(`band refused command ${id} (status ${status})`);
+    return reply;
+  }
+
+  private async readVibrationField(payload: Uint8Array, fieldNo: number): Promise<number | null> {
+    const menu = sub(await this.request(payload), 15);
+    const value = menu ? field(menu, fieldNo) : undefined;
+    return typeof value === 'number' ? value : null;
+  }
+
+  /** Saved buzz strength: `light`, `medium`, `hard` or `off` (`232`). `null` if the band sends none. */
+  async getVibration(): Promise<VibrationLevel | null> {
+    const value = await this.readVibrationField(cmd.getVibration(), 9);
+    const names = Object.keys(VIBRATION_LEVELS) as VibrationLevel[];
+    return names.find((name) => VIBRATION_LEVELS[name] === value) ?? null;
+  }
+
+  /** Save buzz strength (`233`). The band confirms with one short buzz, except for `off`. */
+  async setVibration(level: VibrationLevel): Promise<VibrationLevel> {
+    await this.request(companionCmd.setVibration(level));
+    return level;
+  }
+
+  /**
+   * Buzz the band once. The protocol has no separate "buzz" command: the band buzzes when its
+   * strength is set, so `buzz('hard')` also saves `hard`. Without a level the saved one is re-sent.
+   */
+  async buzz(level?: Exclude<VibrationLevel, 'off'>): Promise<VibrationLevel> {
+    const target = level ?? (await this.getVibration());
+    if (!target || target === 'off') throw new Error('vibration is off on the band; pass light, medium or hard');
+    return this.setVibration(target);
+  }
+
+  /** "Find my band" (`161`). From the vendor schema; not yet confirmed on a real band. */
+  async findBand(): Promise<void> {
+    await this.request(companionCmd.findBand());
+  }
+
+  /** Raw buzz duration (`727`). Unit unknown; the band may answer "not supported". */
+  getVibrationTime(): Promise<number | null> {
+    return this.readVibrationField(cmd.getVibrationTime(), 37);
+  }
+
+  /** Set raw buzz duration (`728`). Needs `allowCommands: [CMD.SET_VIBRATION_INTENSITY_TIME]`. */
+  async setVibrationTime(value: number): Promise<void> {
+    await this.request(companionCmd.setVibrationTime(value));
   }
 
   /** Read-only query for active or unsynced workout state (`356 GET_RING_SPORT_STATUS`). */

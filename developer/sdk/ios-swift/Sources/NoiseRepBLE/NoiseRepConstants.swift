@@ -61,23 +61,31 @@ public enum NoiseRepCommandID: UInt32, Sendable {
     case confirmFitnessSportIdList = 121
     /// Makes the band delete synced data (NoiseFit: `ringExecutesDeleteDailyData`). Never part of a sync.
     case fitnessDataReceptionStatus = 123
+    /// NoiseFit's "find band". Schema only: never seen in a capture of this band.
+    case findWear = 161
     case phoneSendBasicDataReport = 164
     case reportBasicData = 165
+    case getVibrationIntensity = 232
+    case setVibrationIntensity = 233
     case setRingSportStatus = 355
     case getRingSportStatus = 356
     case ringWearSportData = 363
     case getRingWearStatus = 420
+    case getVibrationIntensityTime = 727
+    /// Schema only: NoiseFit never sends it and its unit is unknown, so it needs `allowCommands`.
+    case setVibrationIntensityTime = 728
     case fileInfoUpdate = 4097
 }
 
 extension NoiseRepCommandID {
-    /// The only ids the transport sends without opt-in: reads, the live stream (164) and workout
-    /// control (355). Everything else is refused, because 115 / 121 / 123 erase records and 48
-    /// changes the clock.
+    /// The only ids the transport sends without opt-in: reads, the live stream (164), workout
+    /// control (355) and buzz (161 / 233). Everything else is refused, because 115 / 121 / 123
+    /// erase records and 48 changes the clock.
     public static let safe: Set<NoiseRepCommandID> = [
         .getDeviceInfo, .getDeviceBatteryStatus, .getFitnessTypeIdList, .requestFitnessTypeId,
         .getFitnessSportIdList, .requestFitnessSportIdList, .phoneSendBasicDataReport,
-        .setRingSportStatus, .getRingSportStatus, .getRingWearStatus
+        .setRingSportStatus, .getRingSportStatus, .getRingWearStatus,
+        .getVibrationIntensity, .setVibrationIntensity, .getVibrationIntensityTime, .findWear
     ]
 
     /// Ids that delete data stored on the band. Even when unlocked through `allowCommands` they are
@@ -89,6 +97,14 @@ extension NoiseRepCommandID {
     /// Shown to the person wearing the band before any `erase` command is sent.
     public static let eraseWarning =
         "All data on this band will be permanently deleted: sleep, steps, heart rate and workouts. This cannot be undone."
+}
+
+/// Buzz strength as stored on the band (NoiseFit's Level 1 / 2 / 3 / Off).
+public enum NoiseRepVibrationLevel: Int, Sendable, CaseIterable {
+    case light = 0
+    case medium = 1
+    case hard = 2
+    case off = 3
 }
 
 public enum NoiseRepSportStatus: UInt32, Sendable {

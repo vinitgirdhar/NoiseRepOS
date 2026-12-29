@@ -344,6 +344,57 @@ test('an unlocked erase command still needs the user to accept the warning, ever
   assert.deepEqual(asked, [123, 123]); // a wipe asks again each time
 });
 
+test('vibration: light / medium / hard / off, buzz and find band', async () => {
+  assert.equal(hex(cmd.getVibration()), '08 e8 01'); // byte-exact with the NoiseFit log
+  assert.equal(hex(companionCmd.setVibration('light')), '08 e9 01 7a 02 48 00');
+  assert.equal(hex(companionCmd.setVibration('medium')), '08 e9 01 7a 02 48 01');
+  assert.equal(hex(companionCmd.setVibration('hard')), '08 e9 01 7a 02 48 02');
+  assert.equal(hex(companionCmd.setVibration('off')), '08 e9 01 7a 02 48 03');
+  assert.throws(() => companionCmd.setVibration('loud'), /vibration level/);
+
+  let level = 2, status = 0, notify, left = 0, parts = [];
+  const sent = [];
+  const reply = (p) => setTimeout(() => {
+    notify(READ_CHAR_UUID, Uint8Array.of(0, 0, 0, 0, 1, 0));
+    notify(READ_CHAR_UUID, Uint8Array.of(1, 0, ...p));
+  }, 1);
+  const adapter = {
+    connect: async (n) => { notify = n; },
+    disconnect: async () => {},
+    isConnected: () => true,
+    async writeCharacteristic(uuid, b) {
+      if (uuid !== WRITE_CHAR_UUID) return;
+      if (!b[0] && !b[1]) { left = b[4]; parts = []; setTimeout(() => notify(WRITE_CHAR_UUID, Uint8Array.of(0, 0, 1, 1)), 1); return; }
+      parts.push(...b.slice(2));
+      if (--left) return;
+      const p = Uint8Array.from(parts), id = field(p, 1);
+      sent.push(hex(p));
+      if (id === 232) reply(encode([[1, 232], [15, encode([[9, level]])]]));
+      else {
+        if (id === 233 && !status) level = field(field(p, 15), 9);
+        reply(encode([[1, id], [100, status]]));
+      }
+    },
+  };
+  const client = new NoiseRepClient(adapter);
+  await client.connect();
+  sent.length = 0;
+  assert.equal(await client.getVibration(), 'hard');
+  assert.equal(await client.buzz('light'), 'light');
+  assert.equal(await client.getVibration(), 'light');
+  sent.length = 0;
+  assert.equal(await client.buzz(), 'light'); // no level: read the saved one, send it again
+  assert.deepEqual(sent, ['08 e8 01', '08 e9 01 7a 02 48 00']);
+  await client.setVibration('off');
+  await assert.rejects(client.buzz(), /vibration is off/);
+  await client.findBand();
+  assert.equal(sent.at(-1), '08 a1 01');
+  await assert.rejects(client.setVibrationTime(100), UnsafeCommandError); // never seen on this band: opt-in
+  status = 1;
+  await assert.rejects(client.setVibration('hard'), /status 1/);
+  await client.disconnect();
+});
+
 test('derived vitals & daily readiness scores match Python reference', () => {
   const day = new Date(2026, 9, 28).getTime();
   const series = (file, stepS) =>

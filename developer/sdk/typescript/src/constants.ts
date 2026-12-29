@@ -71,17 +71,23 @@ export const CMD = {
   /** Makes the band delete synced data (NoiseFit: `ringExecutesDeleteDailyData`). Never part of a sync. */
   FITNESS_DATA_RECEPTION_STATUS: 123,
   PREPARE_OTA: 144,
+  /** NoiseFit's "find band". Schema only: never seen in a capture of this band. */
+  FIND_WEAR: 161,
   PHONE_SEND_BASIC_DATA_REPORT: 164,
   REPORT_BASIC_DATA: 165,
   GET_HEART_RATE_MONITOR: 214,
   SET_HEART_RATE_MONITOR: 215,
   GET_VIBRATION_INTENSITY: 232,
+  SET_VIBRATION_INTENSITY: 233,
   GET_SIMPLE_SETTING_SUMMARY: 250,
   GET_GOMORE_AUTO_ACTIVE_SPORT_CONFIG: 320,
   SET_RING_SPORT_STATUS: 355,
   GET_RING_SPORT_STATUS: 356,
   RING_WEAR_SPORT_DATA: 363,
   GET_RING_WEAR_STATUS: 420,
+  GET_VIBRATION_INTENSITY_TIME: 727,
+  /** Schema only: NoiseFit never sends it and its unit is unknown, so it needs `allowCommands`. */
+  SET_VIBRATION_INTENSITY_TIME: 728,
   GET_SPO2_MONITOR: 752,
   SET_SPO2_MONITOR: 753,
   GET_HRV_MONITOR: 755,
@@ -250,6 +256,10 @@ export const SPORT_TYPES = {
 
 export type SportTypeId = (typeof SPORT_TYPES)[keyof typeof SPORT_TYPES] | (number & {});
 
+/** Buzz strength as stored on the band (`SEVibrationIntensityMode`, NoiseFit's Level 1 / 2 / 3 / Off). */
+export const VIBRATION_LEVELS = { light: 0, medium: 1, hard: 2, off: 3 } as const;
+export type VibrationLevel = keyof typeof VIBRATION_LEVELS;
+
 /** Strictly read-only diagnostic commands safe to run against any Noise REP band. */
 export const READ_ONLY_PROBES: ReadonlyArray<readonly [id: number, label: string]> = [
   [33, 'battery status'],
@@ -278,8 +288,8 @@ export const READ_ONLY_PROBES: ReadonlyArray<readonly [id: number, label: string
 ];
 
 /**
- * The only command ids the transport sends without opt-in: reads, the live stream (164) and
- * workout control (355, used only by the workout methods). Everything else is refused, because
+ * The only command ids the transport sends without opt-in: reads, the live stream (164), workout
+ * control (355) and buzz (161 / 233), each used only by its own method. Everything else is refused:
  * 115 / 121 / 123 erase records, 48 changes the clock, 23 / 28 unbind and 144 starts an OTA.
  */
 export const SAFE_COMMANDS: ReadonlySet<number> = new Set([
@@ -289,6 +299,9 @@ export const SAFE_COMMANDS: ReadonlySet<number> = new Set([
   CMD.GET_FITNESS_SPORT_ID_LIST,
   CMD.REQUEST_FITNESS_SPORT_ID_LIST,
   CMD.PHONE_SEND_BASIC_DATA_REPORT,
+  CMD.FIND_WEAR,
+  CMD.SET_VIBRATION_INTENSITY,
+  CMD.GET_VIBRATION_INTENSITY_TIME,
   CMD.SET_RING_SPORT_STATUS,
   CMD.GET_RING_SPORT_STATUS,
   CMD.GET_RING_WEAR_STATUS,

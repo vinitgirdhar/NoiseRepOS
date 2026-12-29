@@ -262,6 +262,8 @@ public enum NoiseRepError: Error, LocalizedError {
     case bluetoothUnavailable(String)
     case characteristicMissing(String)
     case workoutRejected(String)
+    case commandRefused(id: Int, status: Int)
+    case vibrationOff
     /// Refused before any byte is written; opt in through `allowCommands`.
     case unsafeCommand(Int)
     /// Refused before any byte is written; nobody accepted the erase warning.
@@ -276,6 +278,8 @@ public enum NoiseRepError: Error, LocalizedError {
         case .bluetoothUnavailable(let msg): return "Bluetooth unavailable: \(msg)"
         case .characteristicMissing(let uuid): return "Missing GATT characteristic \(uuid)"
         case .workoutRejected(let reason): return "Band rejected workout start: \(reason)"
+        case .commandRefused(let id, let status): return "Band refused command \(id) (status \(status))"
+        case .vibrationOff: return "Vibration is off on the band; pass .light, .medium or .hard"
         case .eraseNotConfirmed(let id): return "Command \(id) not sent: it deletes band data and the user did not accept the warning (confirmErase)"
         case .unsafeCommand(let id): return "Command \(id) blocked: it can erase or change the band. Opt in with allowCommands"
         }
