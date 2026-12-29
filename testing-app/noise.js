@@ -1,6 +1,6 @@
 // Noise REP & Luna Band BLE protocol (shared Model R1 / fw 1.4.4 hardware).
 // Xiaomi-wear-style chunked protobuf over vendor service 16186f00. No auth, no bonding.
-// Read-only: Band.sendNow refuses every command id outside READ_ONLY, so nothing here can
+// Reads, plus one buzz command: Band.sendNow refuses every id outside ALLOWED, so nothing here can
 // erase records (115 / 121 / 123), change the clock (48), unbind or restart the band.
 
 export const BAND_NAME_PREFIXES = ['Noise', 'Luna', 'LUNA'];
@@ -117,7 +117,13 @@ export const cmd = {
     return encode([[1, type], [9, encode([[1, encode([[1, date], [2, metric]])]])]]);
   },
   ctl117: () => encode([[1, 117]]),
+  /** The one write this app makes: the band buzzes once and keeps that strength. */
+  buzz: (level) => {
+    if (!Object.hasOwn(BUZZ, level)) throw new RangeError(`unknown buzz level: ${level}`);
+    return encode([[1, 233], [15, encode([[9, BUZZ[level]]])]]);
+  },
 };
+const BUZZ = { light: 0, medium: 1, hard: 2 };
 
 // ---------- metrics ----------
 export const METRICS = {
@@ -364,8 +370,8 @@ export class Band {
 
   async sendNow(payload, size, ms) {
     const ids = fieldAll(payload, 1);
-    if (ids.length !== 1 || !READ_ONLY.has(ids[0])) {
-      throw new Error(`blocked: command ${ids.join('+') || '?'} is not read-only and could erase or change the band`);
+    if (ids.length !== 1 || !ALLOWED.has(ids[0])) {
+      throw new Error(`blocked: command ${ids.join('+') || '?'} could erase or change the band`);
     }
     const n = Math.max(1, Math.ceil(payload.length / size));
     const started = new Promise((res, rej) => { this.ack = (st) => (st === 1 ? res() : st === 2 ? rej(new Error('band NACK')) : null); });
@@ -547,8 +553,10 @@ export const PROBES = [
   [489, 'sleep mode'], [492, 'stress/pressure mode'], [766, 'low-power reminder'],
 ];
 
-/** The only command ids that may ever reach the band. Everything else is refused in Band.sendNow. */
+/** Commands that only read. Sync uses nothing else. */
 export const READ_ONLY = new Set([32, 112, 113, 117, 164, 420, ...PROBES.map(([id]) => id)]);
+/** The only command ids that may ever reach the band: the reads, plus buzz. Band.sendNow refuses the rest. */
+export const ALLOWED = new Set([...READ_ONLY, 233]);
 
 /** Parse concatenated 7-byte sport IDs returned in 117 (`f9->f3`). */
 export function parseSportIds(raw) {

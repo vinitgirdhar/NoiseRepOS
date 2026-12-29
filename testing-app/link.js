@@ -3,7 +3,7 @@
 // read-only history sync, and read-only setting probes over one connection.
 import {
   requestBand, openBand, sync, encode, field, hex, tree, parseBasic, parseWear, parseWorkout,
-  BAND_NAME_PREFIXES, CMD_NAMES, LIVE_START, LIVE_STOP, WEAR_QUERY, PROBES,
+  BAND_NAME_PREFIXES, CMD_NAMES, cmd, LIVE_START, LIVE_STOP, WEAR_QUERY, PROBES,
 } from './noise.js';
 
 const CAPTURE_MAX = 20000; // in-memory ring; export before it rolls over
@@ -182,8 +182,14 @@ export function createLink({ log, onStatus, onLive, onMessage, onWear, onStep, o
     if (band && !busy) await band.send(on ? LIVE_START : LIVE_STOP);
   }
 
+  async function buzz(level) {
+    if (!band) throw new Error('not connected');
+    if (busy) throw new Error('the band is syncing, try again when it finishes');
+    await band.send(cmd.buzz(level));
+  }
+
   return {
-    connect, connectSaved, disconnect, setLive, probe,
+    connect, connectSaved, disconnect, setLive, probe, buzz,
     sync: (progress) => exclusive((b) => sync(b, progress)),
     capture,
     get connected() { return !!band; },
