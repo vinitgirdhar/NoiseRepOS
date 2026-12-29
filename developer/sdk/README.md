@@ -73,5 +73,7 @@ const client = new NoiseRepClient(adapter, {
 Changed the TypeScript source? Run `npm install && npm run site` in `typescript/`: it rebuilds the package
 and the browser bundle that the [SDK page](https://noiserep-os.vercel.app/sdk/) serves.
 
+License: [MIT](../../LICENSE).
+
 Protocol details: [`../docs/`](../docs). Tests: `node --test developer/tests/run_tests.mjs` and
 `python developer/tests/verify_python.py`.

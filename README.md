@@ -227,6 +227,10 @@ The band accepts one Bluetooth central at a time. Force-close NoiseFit (or the L
 ### Is it safe for the band?
 The SDKs are read-only by default. They never send `115` / `121` confirm commands, which would delete records from band memory. See [`DATA_AND_SAFETY.md`](./developer/docs/DATA_AND_SAFETY.md).
 
+## License
+
+[MIT](./LICENSE) for this project's code and documentation. It does not cover material that belongs to Noise: the message schemas recovered from their app ([`developer/proto/`](./developer/proto/)), the official app logs, the product photos, and the Noise and Luna names. This is an independent project, not affiliated with Noise or Luna.
+
 ---
 
 **Keywords:** Noise REP Band API, Noise REP Band SDK, Luna Band API, Noise smart band Bluetooth protocol, NoiseFit alternative, Noise band reverse engineering, Noise band BLE GATT UUID, Noise band data export, Noise band Web Bluetooth, Noise band React Native, Noise band Flutter, Noise band Python, HRV RRI export, Model R1 SEWear protobuf.

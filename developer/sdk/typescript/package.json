@@ -2,6 +2,7 @@
   "name": "@noiserep/ble-sdk",
   "version": "1.1.0",
   "description": "Zero-dependency TypeScript/ESM BLE SDK and health analytics engine for the Noise REP Band (Model R1).",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "exports": {

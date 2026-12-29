@@ -1,11 +1,13 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "noiserep-ble"
 version = "1.1.0"
 description = "Read-only BLE client for the Noise REP Band (Model R1)"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = ["bleak>=0.22"]
 
