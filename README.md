@@ -2,7 +2,7 @@
 
 **Open-source developer kit for the Noise REP Band and Luna Band (Model R1).** Connect to the band directly over Bluetooth Low Energy from your own **iOS, Android, React Native, Flutter, Web or Python** app and read steps, heart rate, SpO2, sleep stages, HRV / RRI, stress, body battery, skin temperature and live workout data — **without NoiseFit and without the Noise / Luna cloud**.
 
-**[Live demo: Web Bluetooth band reader](https://noiserep-os.vercel.app)** · [Protocol spec](./developer/docs/PROTOCOL_SPEC.md) · [Swift SDK](./developer/sdk/ios-swift/) · [TypeScript SDK](./developer/sdk/typescript/) · [Python client](./developer/sdk/python/noiserep_client.py) · [Protobuf schemas](./developer/proto/)
+**[SDK page: try it and install](https://noiserep-os.vercel.app/sdk/)** · **[Live demo: Web Bluetooth band reader](https://noiserep-os.vercel.app)** · [Protocol spec](./developer/docs/PROTOCOL_SPEC.md) · [Swift SDK](./developer/sdk/ios-swift/) · [TypeScript SDK](./developer/sdk/typescript/) · [Python client](./developer/sdk/python/noiserep_client.py) · [Protobuf schemas](./developer/proto/)
 
 ![Platforms](https://img.shields.io/badge/platforms-iOS%20%7C%20Android%20%7C%20Web%20%7C%20React%20Native%20%7C%20Python-0071e3) ![BLE](https://img.shields.io/badge/Bluetooth-BLE%20GATT%20%2B%20Protobuf-34c759) ![Firmware](https://img.shields.io/badge/firmware-1.4.4%20%2F%201.4.5-555)
 
@@ -114,7 +114,7 @@ To populate daily Readiness, Recovery, Sleep Stages, Strain, resting HR, and vit
    - **`2` Heart Rate (30s):** 2,880 `uint8` samples + resting HR (`f6`). **Bug fix vs NoiseFit:** map `0xFF` (`255`) → `0` *before* taking daily `max`/`min`/`avg`!
    - **`15` GoMore Sleep:** `entry/exit` epochs, score (`f9`), efficiency (`f8`), `deep/light/rem/awake/latency` in **seconds** (divide by `60`), plus sleep stage timeline (`f14 -> f1`).
    - **`27` Sleep HRV** (`30s`), **`4` SpO2**, **`8` Skin Temp** (`u16 BE * 0.01 °C`), **`19` Resp Rate**, **`21` Body Battery**, **`22` Stress**, **`0` Daily Activity** (`24 × u16 BE` steps/dist/kcal/active kcal), **`14` Movement Level** (`active_min = 5 * count(val in 1..3)`).
-4. **Pull 1 Hz RRI Files (`123` + `117` → `4097`):** Band streams `*_RRI_Data.bin.txt` in ~7.2 KB chunks (`~172.8 KB` for 24h `uint16 LE` 1-second slots). Filename `YYYY-M-D-HHMM_...` stamps the **END** of the window (`start = end - slots * 1000 ms`).
+4. **Pull 1 Hz RRI Files (`117` → `4097`, never `123`):** Band streams `*_RRI_Data.bin.txt` in ~7.2 KB chunks (`~172.8 KB` for 24h `uint16 LE` 1-second slots). Filename `YYYY-M-D-HHMM_...` stamps the **END** of the window (`start = end - slots * 1000 ms`).
 
 #### Quickstart (iOS Swift for Recovery & Sleep Apps)
 ```swift
@@ -154,7 +154,7 @@ let finished = try await manager.stopWorkout(sportType: .strengthTraining, fetch
 
 #### Quickstart (TypeScript / React Native / Web)
 ```ts
-import { NoiseRepClient, SPORT_TYPES, ReactNativeBlePlxAdapter } from './developer/sdk/typescript/src/index.ts';
+import { NoiseRepClient, SPORT_TYPES } from '@noiserep/ble-sdk'; // install: developer/sdk/README.md
 
 const client = new NoiseRepClient(adapter, {
   onLive: (live) => console.log('Passive HR:', live.heartRate),
@@ -165,14 +165,16 @@ await client.connect();
 await client.startWorkout(SPORT_TYPES.OUTSIDE_RUN);
 // ...
 const { status, details } = await client.stopWorkout(SPORT_TYPES.OUTSIDE_RUN, undefined, { fetchDetails: true });
+
+await client.buzz('hard'); // light | medium | hard
 ```
 
 ---
 
 ## Critical Safety Rules Before Shipping (`DATA_AND_SAFETY.md`)
 
-1. **Coexistence vs Replacement (`115` & `121`):**
-   - **Companion / Multi-App Reader (Recommended, e.g. Tempo/Bevel alongside NoiseFit):** **NEVER send `115` (`CONFIRM_FITNESS_TYPE_ID`) or `121` (`CONFIRM_FITNESS_SPORT_ID_LIST`)** and avoid `123` on unfamiliar firmware. Sending `115` deletes daily/sleep records from band flash; sending `121` clears queued workout records.
+1. **Coexistence vs Replacement (`115`, `121`, `123`):**
+   - **Companion / Multi-App Reader (Recommended, e.g. Tempo/Bevel alongside NoiseFit):** **NEVER send `115` (`CONFIRM_FITNESS_TYPE_ID`), `121` (`CONFIRM_FITNESS_SPORT_ID_LIST`) or `123` (`FITNESS_DATA_RECEPTION_STATUS`).** The SDKs refuse all three unless you list them in `allowCommands`. Sending `115` deletes daily/sleep records from band flash; sending `121` clears queued workout records; `123` is the command NoiseFit uses to make the band delete synced data.
    - **Full Companion Replacement:** Persist and verify decoded records locally first, then optionally confirm.
 2. **Never auto-send state-mutating commands** (`23`/`28` unbind, `24` restart, `26` shutdown, `144` OTA, `6f04` writes, `355` unless user-initiated). Read [`developer/docs/DATA_AND_SAFETY.md`](./developer/docs/DATA_AND_SAFETY.md) before writing production BLE code.
 3. **Band RTC Reset Check:** Unpaired/reset bands default their clock to `2002-03-01` until a companion app sends `48` (`SET_SYSTEM_TIME`) or NoiseFit connects.

@@ -89,11 +89,11 @@ All commands write to `16186f02` and receive replies on `16186f01` unless noted.
 | `117` | `GET_FITNESS_SPORT_ID_LIST` | `08 75` | `f9->f3` packed 7-byte sport IDs + triggers band to push **`4097` files** |
 | `119` | `REQUEST_FITNESS_SPORT_ID_LIST` | `08 77 4a <len> 1a <len> <7B ids...>` | Requests recorded workout point (`0x88`) & report (`0x89`) payloads over **`16186f03`** `[LOG-OBSERVED]` |
 | `121` | `CONFIRM_FITNESS_SPORT_ID_LIST` *(destructive!)* | `08 79 4a <len> 1a <len> <7B ids...>` | Marks synced sport IDs delivered and clears them from band queue `[LOG-OBSERVED]` |
-| `123` | `FITNESS_DATA_RECEPTION_STATUS` | `08 7b 4a 03 e0 01 01` (`f9.f28 = 1`) | Status `0` (also used with `117` to trigger pushed files; NoiseFit calls this before/as "clear sync data" `[APK-CONFIRMED]`) |
+| `123` | `FITNESS_DATA_RECEPTION_STATUS` | `08 7b 4a 03 e0 01 01` (`f9.f28 = 1`) | **Destructive, never send from a reader.** NoiseFit sends it after `115` and calls it `ringExecutesDeleteDailyData` `[APK-CONFIRMED]`. Not needed for files: `117` alone triggers the push |
 | `164` | `PHONE_SEND_BASIC_DATA_REPORT` | START: `08 a4 01 62 02 18 00` / STOP: `08 a4 01 62 02 18 01` | Immediate + continuous **`165`** `SEBasicData` pushes |
 | `355` | `SET_RING_SPORT_STATUS` | `08 e3 02 42 <len> 52 <len> ...` (`f8.f10 SERingSportStatusData`) | Start / Pause / Resume / Stop workout mode on band (`cfg0 <-> cfg3`), replies `355` (`f8.f10`) & triggers `363` pushes `[LOG-OBSERVED]` |
 | `420` | `GET_RING_WEAR_STATUS` | `08 a4 03` (`SEWear{id: 420}`) | `f12.f12` (varint): `0` = off wrist / charging, non-zero = worn |
-| `4097` | `FILE_INFO_UPDATE` *(band → app push)* | Unsolicited push after `123`/`117` | `f16->f1`: `{f1: name, f2: data bytes, f3: flag (0/1/2)}` |
+| `4097` | `FILE_INFO_UPDATE` *(band → app push)* | Unsolicited push after `117` | `f16->f1`: `{f1: name, f2: data bytes, f3: flag (0/1/2)}` |
 
 ### 3.2 Read-Only Device & Config Probes (`[HW-VERIFIED]` tested on R1 fw `1.4.4`)
 
@@ -103,7 +103,10 @@ All commands write to `16186f02` and receive replies on `16186f01` unless noted.
 | `72` | `GET_GOMORE_ALLDAY_SLEEP_CONFIG` | Supported (`switch=ON`) | `f6->f7` (`SEGoMoreAlldaySleep`) |
 | `110` | `GET_AUTO_SPORT_DATA_LIST` | Supported (empty when none) | `f8->f9` (`SEAutoSportData.SEList`) |
 | `214` | `GET_HEART_RATE_MONITOR` | Supported (`AUTO`) | `f15->f3` (`SEHeartRateMonitor`) |
-| `232` | `GET_VIBRATION_INTENSITY` | Supported (`Level_3`) | `f15->f9` |
+| `232` | `GET_VIBRATION_INTENSITY` | Supported (`Level_3`) | `f15->f9`: `0` light, `1` medium, `2` hard, `3` off |
+| `233` | `SET_VIBRATION_INTENSITY` | Sent by NoiseFit, logged by the band `[FW-LOG]` | `08 e9 01 7a 02 48 <level>` (`f15->f9`). The band buzzes once: its `motor` counter rose in 9 of the 10 log windows that contain `233` |
+| `161` | `FIND_WEAR` | Schema only, not yet tried on a band | `08 a1 01` |
+| `727` / `728` | `GET` / `SET_VIBRATION_INTENSITY_TIME` | Schema only, NoiseFit never calls them | `f15->f37` (unit unknown) |
 | `320` | `GET_GOMORE_AUTO_ACTIVE_SPORT_CONFIG` | Supported (`switch=ON`, `5 min`) | `f6->f8` (`SEGoMoreAutoActiveSport`) |
 | `356` | `GET_RING_SPORT_STATUS` | Supported (`no workout running`) | `f8->f10` (`SERingSportStatusData`) |
 | `752` | `GET_SPO2_MONITOR` | Supported (`off`, threshold `90`) | `f15->f50` (`SESpo2Monitor`) |
@@ -224,7 +227,7 @@ Enable with `164` (`08 a4 01 62 02 18 00`). Reply comes with `SEWear.id == 165` 
 
 ## 6. Pushed Activity Files (`type = 4097` → `FILE_INFO_UPDATE`) (`[HW-VERIFIED]`)
 
-After sending `123` + `117`, the band automatically pushes queued activity files (typically **~13–25 chunks of ~7,200 bytes** each) on `16186f01`:
+After sending `117`, the band automatically pushes queued activity files (typically **~13–25 chunks of ~7,200 bytes** each) on `16186f01`:
 
 1. **Envelope:** `f16 -> f1 -> { f1: name (ASCII string), f2: data (bytes), f3: flag (0=first, 1=middle, 2=last) }`.
 2. **Assembly:** Group chunks by `name` (trailing `\0` stripped). Sort by flag rank (`0` < `1` < `2`) preserving arrival order for flag `1` middles. Verify completeness (`first.flag == 0 && last.flag == 2`).

@@ -129,7 +129,7 @@ In `SEWear` type `113`/`115` replies, the nested sub-field number inside `field 
                // ONLY if replacing NoiseFit completely and local commit succeeded:
                // SEND_AND_WAIT(115 CONFIRM_FITNESS_TYPE_ID(day, metricId))  <-- DESTRUCTIVE!
 
-       SEND_AND_WAIT(123, replyType=123)              // Triggers pushed files (see safety doc)
+       // Do NOT send 123 here: NoiseFit uses it to make the band delete synced data
        SEND_AND_WAIT(117, replyType=117)              // Workout IDs + triggers 4097 file stream
 
        deadline = now + 180_000 ms

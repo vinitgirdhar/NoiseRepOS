@@ -51,7 +51,7 @@ flowchart TB
         W1["64-bit safe varint codec\nSEWear { id=1, <oneof payload>, error_code=100 }"]
     end
     subgraph Choreography ["3. Phone Communication Strategy"]
-        C1["Connect & Subscribe (6f01, 6f02, 6f03)\n10s Keep-Alive (420) / Live Stream (164->165)\nExclusive Pause+Drain -> Sync (32 -> 112 -> 113 loop -> 123 -> 117 -> 4097 files)"]
+        C1["Connect & Subscribe (6f01, 6f02, 6f03)\n10s Keep-Alive (420) / Live Stream (164->165)\nExclusive Pause+Drain -> Sync (32 -> 112 -> 113 loop -> 117 -> 4097 files)"]
     end
     subgraph Targets ["4. SDKs & Developer Integration"]
         IOS["iOS CoreBluetooth SDK\n(sdk/ios-swift)"]

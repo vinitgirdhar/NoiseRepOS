@@ -40,6 +40,7 @@ final class BandViewModel: ObservableObject {
         manager.connect()
 
         // 3. Optional: Sync iPhone RTC clock if band clock was reset (2002-03-01)
+        // Changes the band, so create the manager with allowCommands: [.setSystemTime] first.
         // try? await manager.syncClockNow()
 
         // 4. Turn on live push (164 START -> 165 reports)
@@ -79,7 +80,7 @@ Location: [`developer/sdk/typescript/`](../sdk/typescript/)
 
 ### Web Bluetooth (Chrome / Edge Desktop, Android Chrome, iPhone Safari BEACIO)
 ```ts
-import { NoiseRepClient, SPORT_TYPES, WebBluetoothAdapter } from './sdk/typescript/src/index.ts';
+import { NoiseRepClient, SPORT_TYPES, WebBluetoothAdapter } from '@noiserep/ble-sdk'; // install: ../sdk/README.md
 
 const adapter = new WebBluetoothAdapter();
 const client = new NoiseRepClient(adapter, {
@@ -96,6 +97,7 @@ await client.startWorkout(SPORT_TYPES.OUTSIDE_RUN);
 // await client.pauseWorkout(SPORT_TYPES.OUTSIDE_RUN);
 // await client.resumeWorkout(SPORT_TYPES.OUTSIDE_RUN);
 const endStatus = await client.stopWorkout(SPORT_TYPES.OUTSIDE_RUN);
+await client.buzz('medium');    // One buzz: light | medium | hard (also saved as the band's strength)
 const data = await client.sync(); // Safely pauses live, drains, syncs records + RRI files, resumes live
 ```
 
@@ -111,7 +113,7 @@ If you are implementing your own BLE transport in another language or framework:
 2. Read **[ALGORITHMS.md](./ALGORITHMS.md)** for copy-ready pseudocode covering:
    - Chunk TX/RX framing & out-of-order reassembly
    - 64-bit safe Protobuf wire encoder/decoder + series body lookup
-   - Live vs History mutual exclusion + `123`/`117`/`4097` file transfer loop
+   - Live vs History mutual exclusion + `117`/`4097` file transfer loop
    - RRI 1 Hz slot decoding (`start = end - slots * 1000`) & physiological RMSSD/TRIMP/Recovery formulas
 3. Cross-check your implementation against the real hardware capture `.bin` fixtures in `developer/tests/fixtures/`!
 
@@ -126,6 +128,7 @@ Requires Python 3.10+ and `bleak`:
 pip install bleak
 python developer/sdk/python/noiserep_client.py sync --out sync_out.json
 python developer/sdk/python/noiserep_client.py live --duration 60
+python developer/sdk/python/noiserep_client.py buzz --level hard
 ```
 
 ---

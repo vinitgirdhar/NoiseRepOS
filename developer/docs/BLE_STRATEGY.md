@@ -84,7 +84,7 @@ stateDiagram-v2
     IdleLiveLoop --> IdleLiveLoop: Every 10s -> 420 (Keep-Alive) or 164 START (Live)
     IdleLiveLoop --> ExclusiveSync: Trigger History Sync
     ExclusiveSync --> StopLive: 164 STOP + wait 1.5s & drain
-    StopLive --> SyncSequence: 32 -> 112 -> 113 loop -> (opt 115) -> 123 -> 117 -> 4097 files
+    StopLive --> SyncSequence: 32 -> 112 -> 113 loop -> (opt 115) -> 117 -> 4097 files
     SyncSequence --> IdleLiveLoop: Resume 164 if live enabled
 ```
 
@@ -103,7 +103,7 @@ Live `165` pushes arrive asynchronously on the exact same `16186f01` characteris
 1. Pause the 10 s keep-alive/poll timer.
 2. If live streaming is active, send `164 STOP` (`08 a4 01 62 02 18 01`).
 3. Wait **1500 ms** while draining and discarding any in-flight `165` notifications until the channel is quiet.
-4. Execute the sequential historical sync (`32` -> `112` -> `113` loop -> `123` -> `117` -> `4097` file loop).
+4. Execute the sequential historical sync (`32` -> `112` -> `113` loop -> `117` -> `4097` file loop).
 5. Restore the idle handler and re-send `164 START` if live mode was active.
 
 ---
