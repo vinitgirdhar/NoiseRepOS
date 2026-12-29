@@ -71,7 +71,7 @@ const client = new NoiseRepClient(adapter, {
 - The band talks to one app at a time. Disconnect before opening NoiseFit.
 
 Changed the TypeScript source? Run `npm install && npm run site` in `typescript/`: it rebuilds the package
-and the browser bundle that the [SDK page](https://noiserep-os.vercel.app/sdk/) serves.
+and the browser bundle that the [website](https://noiserep-os.vercel.app/#sdk) serves.
 
 License: [MIT](../../LICENSE).
 

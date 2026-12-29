@@ -1,13 +1,15 @@
-# NoiseRep & Luna BLE Developer Testing App (Web Bluetooth PWA)
+# NoiseRepOS website and web app
 
-This folder contains the **zero-dependency Web Bluetooth developer testing app / PWA** for **Noise REP Band** and **Luna Band** (`Model R1`, firmware `1.4.4`) — both share identical hardware and the exact same BLE GATT / `SEWear` protocol.
+The one page behind [noiserep-os.vercel.app](https://noiserep-os.vercel.app): landing page, web app and SDK, with no build step and no dependencies. It works with the **Noise REP Band**, and with the **Luna Band**, which uses the same BLE GATT / `SEWear` protocol but is not tested yet.
 
-It removes all consumer fitness-app UI and focuses solely on:
-1. **Connecting directly via BLE** (`Noise_REP_*`, `Luna*`, `LUNA*`) as a website, installed PWA, or Android Chrome web app (and reconnecting automatically when permitted via `navigator.bluetooth.getDevices`).
-2. **Showing the live BLE protocol pipeline** (`Discover` → `GATT` → `16186f00` → `6f01/6f02/6f03 Notify` → `Chunked SEWear Sync`) so developers can see exactly how the protocol connects to the band.
-3. **Displaying all pulled band data in two formats** (`Simple` / `Combined` / `Technical`):
-   - **Visual Format:** Human-readable cards, 24h step bar chart, 24h HR line chart, GoMore sleep stage hypnogram, SpO2 / Skin Temp / Stress / Body Battery / Resp Rate / Sleep HRV sparklines, auto workouts, and RRI files.
-   - **Short Technical Format:** Concise protocol endpoint summary, per-command metric ledger, RRI file summary, short live TX/RX frame feed, plus JSON / raw hex capture exports.
+1. **Hero** — buttons to the web app and the SDK, and three pads that buzz a connected band (light, medium, hard).
+2. **Web app (`#app`)** — connects over Web Bluetooth, syncs read-only, and keeps every synced day in this browser.
+   - **Health:** one day drawn as stitches of heart rate with a clasp to slide through it, then steps, sleep stages, oxygen, HRV, stress, body battery, skin temperature, breathing and workouts. A labelled sample day shows until the first sync. **Export JSON** and **Clear saved data** are at the end.
+   - **Band:** battery, model, connection steps, settings and the firmware check.
+   - **Raw:** protocol summary, decoded records, live packets, and the raw capture download.
+3. **SDK (`#sdk`)** — install commands and sample code. The old `/sdk/` address redirects here.
+
+**Safety:** `Band.sendNow` in `noise.js` refuses every command outside its allowlist: reads, plus buzz (233). The app cannot send delete (123), confirm (115, 121) or set-clock (48).
 
 > **Looking to integrate into your own native app (iOS / Android / React Native / Python)?**  
 > Start at the root **[Integration Guide (`../README.md`)](../README.md)** and **[Developer Kit (`../developer/`)](../developer/README.md)**.
@@ -26,12 +28,15 @@ Open `http://localhost:4317` in Chrome/Edge (Desktop or Android), or Bluefy / Sa
 
 ## Files
 
-- `index.html`, `style.css`, `sw.js`, `manifest.webmanifest`, `icon.svg` — Standalone developer PWA shell
-- `app.js` — Startup BLE auto-reconnect (`getDevices`), live stream + read-only sync orchestration, view switcher
-- `noise.js`, `link.js` — Web Bluetooth GATT framing (`Noise_REP_*` + `Luna*`), chunk reassembly, `SEWear` protobuf codec & keep-alive manager
-- `store.js`, `progress-view.js` — Local history storage, sentinel-safe stats, and multi-stage sync progress bar
-- `ui.js` — Visual Format renderer (protocol pipeline, hardware strip, SVG charts, hypnogram, sparklines)
-- `raw.js` — Short Technical Format renderer (protocol summary, compact command/metric ledger, short live frame trace)
+- `index.html`, `style.css` — The page, shared colours and type, and the landing sections
+- `landing.js`, `weave.js` — Buzz pads, install tabs, erase demo, and the woven strap background
+- `app.js`, `app.css` — The web app: its one Bluetooth link, read-only sync, saving, and views
+- `day.js` — Turns one day into the stitch strip, the reading under the clasp, and the sample day
+- `ui.js`, `raw.js`, `progress-view.js` — Renderers for the Health and Band views, the Raw view, and sync progress
+- `noise.js`, `link.js` — Web Bluetooth framing, chunk reassembly, `SEWear` codec with the command allowlist, and the kept-alive link
+- `store.js`, `audit.js` — Saved history with sentinel-safe stats, and the firmware check
+- `sdk/` — The published SDK bundle and install file
+- `sw.js`, `manifest.webmanifest`, `icon.svg` — Offline copy and home-screen install
 - [`HARDWARE.md`](./HARDWARE.md) — Original hardware capture notes *(see [`../developer/docs/`](../developer/docs/) for the full up-to-date protocol & multi-workout specification)*
 
 ## Running Tests
