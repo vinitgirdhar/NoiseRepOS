@@ -3,5 +3,17 @@
   "framework": null,
   "installCommand": "",
   "buildCommand": null,
-  "outputDirectory": "testing-app"
+  "outputDirectory": "testing-app",
+  "redirects": [
+    {
+      "source": "/sdk",
+      "destination": "/#sdk",
+      "permanent": true
+    },
+    {
+      "source": "/sdk/",
+      "destination": "/#sdk",
+      "permanent": true
+    }
+  ]
 }

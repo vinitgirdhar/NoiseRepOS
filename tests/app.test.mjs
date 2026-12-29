@@ -7,7 +7,7 @@ import { BAND_NAME_PREFIXES, decodePayload, decodeProbeEntry, decodeRri, encode,
 import { createLink, summarizeFrame } from '../testing-app/link.js';
 import { merge, daysOf, dayRecords, sampleStats, activeMinutes } from '../testing-app/store.js';
 import { buildFirmwareAudit } from '../testing-app/audit.js';
-import { renderPipeline, renderDeviceStrip, renderVisualData, renderFirmwareAuditVisual } from '../testing-app/ui.js';
+import { renderPipeline, renderDeviceStrip, renderLive, renderSettings, renderVisualData, renderFirmwareAuditVisual } from '../testing-app/ui.js';
 import { renderProtocolSummary, renderShortTech, renderFirmwareAuditTech } from '../testing-app/raw.js';
 
 const fx = (n) => new Uint8Array(readFileSync(new URL(`./fixtures/${n}`, import.meta.url)));
@@ -87,7 +87,7 @@ test('merge keeps a complete file and skips mis-timed beats from a partial one',
 
 test('visual format renders protocol pipeline, hardware strip, and band data charts', () => {
   const pipeActive = renderPipeline('service', false, 'Luna_Band_12AB');
-  assert.match(pipeActive, /1\. Discover/);
+  assert.match(pipeActive, /Find the band/);
   assert.match(pipeActive, /pipe-step active/);
   assert.match(pipeActive, /Luna_Band_12AB/);
 
@@ -95,24 +95,27 @@ test('visual format renders protocol pipeline, hardware strip, and band data cha
   assert.equal((pipeDone.match(/pipe-step done/g) || []).length, 5);
 
   const dev = renderDeviceStrip(history, { battery: 88 }, true, true);
-  assert.match(dev, /R1 · fw 1\.4\.4/);
+  assert.match(dev, /<dd>R1<\/dd>/);
+  assert.match(dev, /<dd>1\.4\.4<\/dd>/);
   assert.match(dev, /88%/);
   assert.match(dev, /On wrist/);
 
-  const html = renderVisualData(history, DAY, { at: Date.now(), heart_rate: 72, spo2: 98, stress: 31, steps: 5036, calories: 1840, battery: 88 });
-  assert.match(html, /Live Stream \(165\)/);
-  assert.match(html, /Daily Activity/);
+  const live = renderLive({ at: Date.now(), heart_rate: 60, spo2: 98, stress: 31, steps: 5036, calories: 1840, battery: 88 });
+  assert.match(live, /--beat:1\.00s/);
+  assert.match(live, /5,036/);
+  assert.equal(renderLive(null), '');
+
+  const html = renderVisualData(history, DAY);
   assert.match(html, /5,036/);
-  assert.match(html, /Heart Rate \(24h\)/);
-  assert.match(html, /class="hrchart"/);
-  assert.match(html, /class="barchart"/);
-  assert.match(html, /1 Hz RRI/);
+  assert.match(html, /49–152/);
+  assert.match(html, /Body battery/);
   assert.match(html, /17,643 beats/);
+  assert.doesNotMatch(html, /NaN|undefined|null/);
 });
 
 test('visual format renders empty state cleanly and escapes untrusted text', () => {
-  const emptyHtml = renderVisualData({ records: {}, files: {}, beats: {} }, null, null);
-  assert.match(emptyHtml, /No band data loaded yet/);
+  assert.equal(renderVisualData({ records: {}, files: {}, beats: {} }, null), '');
+  assert.match(renderDeviceStrip({ device: null }, null, null, false), /No band synced yet/);
 
   const xssPipe = renderPipeline('scan', false, '<img src=x>');
   assert.doesNotMatch(xssPipe, /<img src=x>/);
@@ -153,11 +156,12 @@ test('visual and short technical views render sleep hypnogram, workouts, naps, a
     records: { ...history.records, [`15|${sleep.date}`]: sleep, [`20|${wo.date}`]: wo },
     probes: { at: new Date().toISOString(), results: [{ id: 33, name: 'battery status', replies: [{ type: 33, tree: [[1, 33]] }] }] },
   };
-  const vis = renderVisualData(h2, DAY, null);
-  assert.match(vis, /Sleep Stages \(GoMore\)/);
+  const vis = renderVisualData(h2, DAY);
+  assert.match(vis, /score 81/);
   assert.match(vis, /class="hyp"/);
-  assert.match(vis, /Workout · run/);
-  assert.match(vis, /Band Configuration Snapshot/);
+  assert.match(vis, /Workout: run/);
+  assert.match(renderSettings(h2.probes), /Band settings/);
+  assert.equal(renderSettings(null), '');
 
   const st = renderShortTech(h2, DAY, [], null);
   assert.match(st, /113 m=15/);
@@ -254,12 +258,12 @@ test('firmware 1.4.5 audit decodes alarms, double-tap, and cross-checks all 7 re
   assert.deepEqual(audit.appNotes.newlySupported, [498]);
 
   const visAudit = renderFirmwareAuditVisual(audit);
-  assert.match(visAudit, /Firmware 1\.4\.5 Audit/);
-  assert.match(visAudit, /Live Band: v1\.4\.5 ✓/);
+  assert.match(visAudit, /Firmware 1\.4\.5 check/);
+  assert.match(visAudit, /badge-green">Your band: 1\.4\.5/);
   assert.match(visAudit, /double-tap=ON/);
   assert.match(visAudit, /07:30 \(ON\)/);
 
   const techAudit = renderFirmwareAuditTech(audit);
-  assert.match(techAudit, /Firmware Diff Summary \(1\.4\.4 → 1\.4\.5\)/);
+  assert.match(techAudit, /Firmware difference \(1\.4\.4 → 1\.4\.5\)/);
   assert.match(techAudit, /NEW CMDS: 498/);
 });

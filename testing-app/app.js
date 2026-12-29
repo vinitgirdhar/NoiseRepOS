@@ -1,191 +1,138 @@
-// Developer BLE Testing App: connects to Noise REP & Luna Band over Web Bluetooth,
-// shows the live protocol connection pipeline, renders band data in Visual + Short Technical
-// formats, and cross-checks Firmware v1.4.5 vs the verified v1.4.4 baseline.
+// The web app inside the page: owns the one Bluetooth link, syncs read-only, saves history and draws three views.
 import { createLink } from './link.js';
 import { renderProgress } from './progress-view.js';
-import { load, save, merge, clearHistory, daysOf, EMPTY } from './store.js';
-import { esc, renderPipeline, renderDeviceStrip, renderVisualData, renderFirmwareAuditVisual } from './ui.js';
-import { renderProtocolSummary, renderShortTech, renderFirmwareAuditTech } from './raw.js';
+import { load, save, merge, clearHistory, dayRecords, daysOf, EMPTY } from './store.js';
+import { lastMinute, readAt, renderStrip, sampleHistory, SAMPLE_DAY, SAMPLE_MINUTE } from './day.js';
+import { esc, renderDeviceStrip, renderFirmwareAuditVisual, renderLive, renderPipeline, renderSettings, renderVisualData } from './ui.js';
+import { renderFirmwareAuditTech, renderProtocolSummary, renderShortTech } from './raw.js';
 import { buildFirmwareAudit } from './audit.js';
 
 const $ = (id) => document.getElementById(id);
-const VIEW_IDX = { visual: 0, both: 1, tech: 2 };
-const state = {
-  view: 'both',
-  day: null,
-  live: null,
-  worn: null,
-  step: 'idle',
-  busy: false,
-  errors: 0,
-  frames: [],
-  history: await load().catch(() => EMPTY), // unreadable store: persist() then refuses to overwrite it
-};
+const VIEWS = ['health', 'band', 'raw'];
+const SAMPLE = sampleHistory();
+const state = { view: 'health', day: null, minute: null, live: null, worn: null, step: 'idle', busy: false, errors: 0, frames: [], history: EMPTY };
 
+// ---------- messages ----------
 function log(msg) {
   const el = $('log');
   el.textContent = `${new Date().toLocaleTimeString()} ${msg}\n${el.textContent}`.slice(0, 40000);
 }
-// Status banner: tone drives colour + icon so non-technical users can read state at a glance.
-const TONE_ICON = { info: 'i-info', busy: 'i-sync', ok: 'i-check', error: 'i-alert' };
+/** tone: info | busy | ok | error */
 function status(text, tone = 'busy') {
-  const el = $('status');
-  el.querySelector('.status-txt').textContent = text;
-  el.querySelector('use').setAttribute('href', `#${TONE_ICON[tone] || 'i-info'}`);
-  if (el.dataset.tone !== tone) {
-    el.dataset.tone = tone;
-    el.classList.remove('bump');
-    void el.offsetWidth;
-    el.classList.add('bump');
-  }
+  $('status').textContent = text;
+  $('status').dataset.tone = tone;
 }
-
-// Only touch the DOM when markup really changed, and play entry animations once per section.
-// ponytail: string compare of rendered HTML; fine for a few KB per section.
+/** Only touch the DOM when the markup really changed. */
 function patch(el, html) {
   if (el._html === html) return;
-  // Coming from the empty placeholder = real data arriving: let it animate in.
-  if (el._html !== undefined && !el._html.includes('class="empty')) el.dataset.settled = '';
   el._html = html;
   el.innerHTML = html;
 }
-function unsettle() {
-  for (const id of ['visual', 'visualAudit', 'techSpec', 'techAudit', 'techData']) {
-    const el = $(id);
-    delete el.dataset.settled;
-    el._html = undefined;
-  }
-}
 
-function toast(text) {
-  const t = document.createElement('div');
-  t.className = 'toast';
-  t.innerHTML = '<svg class="ic"><use href="#i-check"/></svg>';
-  t.append(text);
-  $('toasts').append(t);
-  setTimeout(() => { t.classList.add('out'); t.addEventListener('animationend', () => t.remove(), { once: true }); }, 2400);
-}
-
-function currentDay() {
+// ---------- drawing ----------
+const dayDate = (day) => new Date(`${day}T12:00:00`);
+/** The day on screen: a saved one, or the labelled sample while nothing is saved. */
+function shown() {
   const days = daysOf(state.history);
-  if (!state.day || !days.includes(state.day)) state.day = days[0] ?? null;
-  return { days, day: state.day };
+  if (!days.length) return { days, day: SAMPLE_DAY, history: SAMPLE, sample: true };
+  if (!days.includes(state.day)) state.day = days[0];
+  return { days, day: state.day, history: state.history, sample: false };
 }
 
-function renderStatusHeader() {
-  const badge = $('conn');
-  const txt = state.busy
-    ? 'Syncing…'
-    : link.connected
-      ? `Connected${link.deviceName ? ` · ${link.deviceName}` : ''}`
-      : 'Not Connected';
-  badge.querySelector('.conn-txt').textContent = txt;
-  badge.className = `conn-badge ${state.busy ? 'busy' : link.connected ? 'on' : ''}`;
-  patch($('pipeline'), renderPipeline(state.step, link.connected, link.deviceName));
-  patch($('deviceStrip'), renderDeviceStrip(state.history, state.live, state.worn, link.connected));
+function renderReadout() {
+  const { day, history, sample } = shown();
+  const recs = dayRecords(history, day), minute = state.minute ?? (sample ? SAMPLE_MINUTE : lastMinute(recs)), at = readAt(recs, day, minute);
+  const clock = new Date(2026, 0, 2, 0, minute).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const words = `bpm at ${clock}${at.stage ? `, ${at.stage === 'awake' ? 'awake in bed' : `${at.stage === 'rem' ? 'REM' : at.stage} sleep`}` : ''}`;
+  $('bpm').textContent = at.hr ?? '–';
+  $('bpm').style.setProperty('--w', Math.min(150, Math.max(62, (at.hr ?? 70) + 5))); // a faster heart gets a wider number
+  $('when').textContent = words;
+  $('strip').style.setProperty('--x', `${(minute / 1440) * 100}%`);
+  $('scrub').value = minute;
+  $('scrub').setAttribute('aria-valuetext', `${at.hr ?? 'no'} ${words}`);
+  patch($('readout'), [['Oxygen', at.spo2, '%'], ['Stress', at.stress, ''], ['Body battery', at.energy, '%'], ['Skin temp', at.temp, '°C'],
+    ['Breathing', at.breath, '/min'], ['Steps this hour', at.steps?.toLocaleString(), '']]
+    .map(([name, v, unit]) => `<div><dt>${name}</dt><dd>${esc(v ?? '–')}${v == null ? '' : `<small>${unit}</small>`}</dd></div>`).join(''));
 }
 
-function renderDays(days, day) {
-  const tabsEl = $('dayTabs');
-  if (days.length > 0) {
-    tabsEl.hidden = false;
-    patch(tabsEl, days.map((d) => `<button class="day-tab ${d === day ? 'on' : ''}" role="tab" aria-selected="${d === day}" data-day="${esc(d)}">${esc(d)}</button>`).join(''));
-    for (const b of tabsEl.querySelectorAll('[data-day]')) {
-      b.onclick = () => { if (state.day !== b.dataset.day) { state.day = b.dataset.day; unsettle(); renderAll(); } };
-    }
-  } else {
-    tabsEl.hidden = true;
-  }
+function renderHealth() {
+  const { days, day, history, sample } = shown();
+  $('title').textContent = sample ? 'Sample day' : dayDate(day).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+  patch($('days'), days.length < 2 ? '' : days.map((d) => `<button data-day="${esc(d)}" aria-pressed="${d === day}">${dayDate(d).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</button>`).join(''));
+  patch($('liveRow'), renderLive(link.live && link.connected ? state.live : null));
+  patch($('stitches'), renderStrip(dayRecords(history, day), day));
+  patch($('visual'), renderVisualData(history, day));
+  renderReadout();
 }
 
-function currentAudit(day) {
-  return buildFirmwareAudit(state.history, {
-    live: state.live,
-    day,
-    session: { frames: link.capture.length, errors: state.errors },
-  });
+const audit = () => {
+  const day = daysOf(state.history).length ? shown().day : null;
+  return buildFirmwareAudit(state.history, { live: state.live, day, session: { frames: link.capture.length, errors: state.errors } });
+};
+function renderBand() {
+  patch($('device'), renderDeviceStrip(state.history, state.live, state.worn, link.connected));
+  patch($('steps'), renderPipeline(state.step, link.connected, link.deviceName));
+  patch($('firmware'), renderSettings(state.history.probes) + renderFirmwareAuditVisual(audit()));
+}
+function renderRaw() {
+  patch($('protocol'), renderProtocolSummary({ connected: link.connected, deviceName: link.deviceName, live: link.live, frameCount: link.capture.length }));
+  patch($('ledger'), renderShortTech(state.history, daysOf(state.history).length ? shown().day : null, state.frames, state.live));
+  patch($('diff'), renderFirmwareAuditTech(audit()));
 }
 
-function renderVisual(day) {
-  if (state.view === 'tech') return;
-  patch($('visual'), renderVisualData(state.history, day, state.live));
-  patch($('visualAudit'), renderFirmwareAuditVisual(currentAudit(day)));
+function renderControls() {
+  const on = link.connected;
+  $('connect').disabled = state.busy;
+  $('connect').textContent = state.busy ? 'Working' : on ? 'Sync now' : 'Connect';
+  $('linked').hidden = !on;
+  $('live').textContent = link.live ? 'Stop live' : 'Go live';
+  for (const id of ['audit', 'probe', 'live', 'disconnect']) $(id).disabled = !on || state.busy;
 }
 
-function renderTech(day) {
-  if (state.view === 'visual') return;
-  patch($('techSpec'), renderProtocolSummary({
-    connected: link.connected,
-    deviceName: link.deviceName,
-    live: link.live,
-    frameCount: link.capture.length,
-  }));
-  patch($('techAudit'), renderFirmwareAuditTech(currentAudit(day)));
-  patch($('techData'), renderShortTech(state.history, day, state.frames, state.live));
-}
-
-function renderLayoutVisibility() {
-  $('workspace').dataset.view = state.view;
-  $('visualSection').hidden = state.view === 'tech';
-  $('techSection').hidden = state.view === 'visual';
-}
-
+const watchers = [];
+/** Tell the rest of the page when the link or the live reading changes: fn({ connected, busy, live }). */
+export const watch = (fn) => { watchers.push(fn); };
 function renderAll() {
-  const { days, day } = currentDay();
-  renderStatusHeader();
-  renderDays(days, day);
-  renderLayoutVisibility();
-  renderVisual(day);
-  renderTech(day);
+  renderControls();
+  ({ health: renderHealth, band: renderBand, raw: renderRaw })[state.view]();
+  for (const fn of watchers) fn({ connected: link.connected, busy: state.busy, live: link.live ? state.live : null });
 }
 
-const link = createLink({
+// ---------- the link ----------
+export const link = createLink({
   log,
-  onStep: (step) => { state.step = step; renderStatusHeader(); },
-  onStatus: () => { buttons(); renderStatusHeader(); renderTech(currentDay().day); },
-  onWear: (worn) => { state.worn = worn; renderStatusHeader(); },
-  onLive: (v) => { state.live = v; renderStatusHeader(); renderVisual(currentDay().day); renderTech(currentDay().day); },
-  onFrame: (entry) => {
-    state.frames.unshift(entry);
-    if (state.frames.length > 60) state.frames.length = 60;
-    renderTech(currentDay().day);
-  },
+  onStep: (step) => { state.step = step; renderAll(); },
+  onStatus: () => renderAll(),
+  onWear: (worn) => { state.worn = worn; renderAll(); },
+  onLive: (v) => { state.live = v; renderAll(); },
+  onFrame: (entry) => { state.frames = [entry, ...state.frames].slice(0, 60); if (state.view === 'raw') renderRaw(); },
   onMessage: (msg) => {
     $('pushes').textContent = `${new Date(msg.t).toLocaleTimeString()} type ${msg.type}: ${JSON.stringify(msg.tree) ?? msg.hex}\n${$('pushes').textContent}`.slice(0, 20000);
   },
 });
 
-function buttons() {
-  const on = link.connected;
-  const connect = $('connect');
-  connect.disabled = on || state.busy;
-  connect.classList.toggle('connected', on);
-  connect.querySelector('.lbl').textContent = on ? `Connected${link.deviceName ? ` · ${link.deviceName}` : ''}` : 'Connect Band';
-  connect.querySelector('use').setAttribute('href', on ? '#i-check' : '#i-bt');
-  for (const id of ['sync', 'auditBtn', 'probe', 'liveBtn', 'disconnect']) $(id).disabled = !on || state.busy;
-  const live = $('liveBtn');
-  live.classList.toggle('on', !!link.live);
-  live.querySelector('.lbl').textContent = link.live ? 'Stop Live' : 'Start Live';
-  live.querySelector('small').textContent = link.live ? 'Streaming now' : 'Real-time stream';
-}
-
-async function guard(label, fn, btn) {
-  if (!navigator.bluetooth) {
-    status('Bluetooth is not available in this browser. Use Chrome or Edge on desktop/Android, Bluefy on iPhone, or Safari with BEACIO.', 'error');
-    return;
-  }
-  btn?.classList.add('is-loading');
+export const NO_BLUETOOTH = 'This browser has no Bluetooth. Use Chrome or Edge, or on iPhone Safari with BEACIO, or Bluefy.';
+async function guard(label, fn) {
+  if (!navigator.bluetooth) { status(NO_BLUETOOTH, 'error'); return; }
   try { await fn(); } catch (e) {
     state.errors += 1;
-    status(`${label} failed: ${e.message}. Close NoiseFit / Luna app so the band is free, then retry.`, 'error');
+    status(`${label} failed: ${e.message}. Close NoiseFit or Luna so the band is free, then try again.`, 'error');
     log(String(e.stack || e));
-  } finally {
-    btn?.classList.remove('is-loading');
-    buttons();
+  } finally { renderAll(); }
+}
+/** Run `fn` with the controls locked, and always unlock them again. */
+async function busy(fn) {
+  if (state.busy) throw new Error('already working');
+  state.busy = true;
+  renderAll();
+  try { return await fn(); } finally {
+    state.busy = false;
+    state.step = link.connected ? 'ready' : 'idle';
     renderAll();
   }
 }
 
+// ---------- saving ----------
 let pending = []; // changes not on disk yet; replayed on the next save so a failed one is not lost
 /** Stored history plus unsaved changes. Re-reads because another open tab may have saved newer days. */
 const latest = async () => { const stored = await load(); return pending.reduce((h, apply) => apply(h), stored); };
@@ -202,17 +149,25 @@ async function persist(change) {
   } catch (e) {
     state.history = change(state.history);
     log(`save: ${e}`);
-    status(`This browser could not save the data (${e.message}). Use menu > Export JSON now, before closing this page.`, 'error');
+    status(`This browser could not save the data (${e.message}). Press Export JSON now, before closing this page.`, 'error');
     return false;
   }
 }
 
+// ---------- band actions ----------
+/** Pick the band and stream from it, without syncing. */
+export async function connectBand() {
+  status('Pick your Noise REP or Luna band in the Bluetooth window.');
+  try {
+    await busy(async () => { await link.connect(); await link.setLive(true); });
+  } catch (e) { status(`Not connected: ${e.message}`, 'error'); throw e; }
+  status('Connected. Press Sync now to read your days from the band.', 'ok');
+}
+
 /** Resolves true only when data is saved and the band clock looks right. */
-async function runSync() {
-  state.busy = true;
+const runSync = () => busy(async () => {
   state.step = 'syncing';
-  buttons();
-  renderStatusHeader();
+  status('Syncing. Keep this page open and the band close.');
   try {
     const res = await link.sync((s, info) => { status(`Syncing: ${s}`); renderProgress($('progress'), info); });
     const beats = res.files.reduce((n, f) => n + (f.rri?.beats.length ?? 0), 0);
@@ -223,151 +178,115 @@ async function runSync() {
       else status(`Synced ${res.records.length} records, ${res.files.length} files, ${beats} heartbeat intervals.`, 'ok');
     }
     for (const u of res.unknown) log(`undecoded ${u.label}: ${u.error} ${u.hex}`);
-    setTimeout(() => renderProgress($('progress'), null), 2500);
-    unsettle();
+    state.minute = null; // rest the clasp on the newest reading
     return clean;
-  } finally {
-    state.busy = false;
-    state.step = link.connected ? 'ready' : 'idle';
-    buttons();
-    renderAll();
-  }
-}
+  } finally { setTimeout(() => renderProgress($('progress'), null), 2500); }
+});
 
-async function runProbe() {
-  state.busy = true;
-  buttons();
-  try {
-    const results = await link.probe((s) => status(`Reading settings: ${s}`));
-    const probes = { at: new Date().toISOString(), results };
-    const saved = await persist((h) => ({ ...h, probes }));
-    if (saved) status(`Settings read: ${results.filter((r) => r.replies.length).length}/${results.length} commands answered.`, 'ok');
-    return saved;
-  } finally {
-    state.busy = false;
-    buttons();
-    renderAll();
-  }
-}
+const runProbe = () => busy(async () => {
+  const results = await link.probe((s) => status(`Reading settings: ${s}`));
+  const saved = await persist((h) => ({ ...h, probes: { at: new Date().toISOString(), results } }));
+  if (saved) status(`Settings read: ${results.filter((r) => r.replies.length).length} of ${results.length} commands answered.`, 'ok');
+  return saved;
+});
 
 async function runAudit() {
   if (!(await runSync())) return; // keep the warning on screen
   if (!(await runProbe())) return;
-  const audit = currentAudit(currentDay().day);
-  status(`Audit complete on firmware ${audit.liveFw || 'unknown'} — ${audit.counts.verified + audit.counts.changed}/7 areas verified.`, 'ok');
+  const { liveFw, counts, items } = audit();
+  status(`Firmware ${liveFw || 'unknown'}: ${counts.verified + counts.changed} of ${items.length} areas working or changed.`, 'ok');
 }
 
-async function connectAndPull() {
-  status('Pick your Noise REP or Luna band in the Bluetooth window…');
-  await link.connect();
-  status('Connected — starting live stream and syncing data…');
-  await link.setLive(true);
-  await runSync();
-}
+const syncNow = async () => { if (!link.connected) await connectBand(); await runSync(); };
+const bind = (id, label, fn) => { $(id).onclick = () => guard(label, fn); };
+bind('connect', 'Sync', syncNow);
+bind('audit', 'Firmware check', runAudit);
+bind('probe', 'Reading settings', runProbe);
+bind('live', 'Live', () => link.setLive(!link.live));
+bind('disconnect', 'Disconnect', async () => { await link.disconnect(); status('Disconnected. The band is free for other apps.', 'info'); });
 
+/** Reconnect without a prompt, only when the visitor opened the app itself: the band serves one app at a time. */
 async function tryAutoConnect() {
-  if (!navigator.bluetooth?.getDevices) return;
   try {
-    const ok = await link.connectSaved();
-    if (!ok) return;
-    status(`Reconnected to ${link.deviceName || 'saved band'} — syncing…`);
+    if (!(await link.connectSaved())) return;
+    status(`Reconnected to ${link.deviceName || 'your band'}. Syncing.`);
     await link.setLive(true);
     await runSync();
-  } catch (e) {
-    log(`startup connect: ${e.message}`);
-  }
+  } catch (e) { log(`startup connect: ${e.message}`); renderAll(); }
 }
 
-const download = (name, text) => {
+// ---------- views, days and the clasp ----------
+function show(view) {
+  state.view = view;
+  for (const v of VIEWS) {
+    $(v).hidden = v !== view;
+    $(`tab-${v}`).setAttribute('aria-selected', String(v === view));
+    $(`tab-${v}`).tabIndex = v === view ? 0 : -1;
+  }
+  renderAll();
+}
+for (const v of VIEWS) $(`tab-${v}`).onclick = () => show(v);
+document.querySelector('.wells').onkeydown = (e) => {
+  const turn = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!turn) return;
+  show(VIEWS[(VIEWS.indexOf(state.view) + turn + VIEWS.length) % VIEWS.length]);
+  $(`tab-${state.view}`).focus();
+};
+$('days').onclick = (e) => {
+  const day = e.target.closest('[data-day]')?.dataset.day;
+  if (day) { state.day = day; state.minute = null; renderAll(); }
+};
+const moveTo = (minute) => { state.minute = Math.min(1439, Math.max(0, Math.round(minute))); renderReadout(); };
+$('scrub').oninput = (e) => moveTo(Number(e.target.value));
+// The range input covers keyboards and screen readers; iOS only drags its thumb, so pointers are read from the strip.
+const slide = (e) => { const r = $('strip').getBoundingClientRect(); moveTo(((e.clientX - r.left) / r.width) * 1440); };
+$('strip').onpointerdown = (e) => { $('strip').setPointerCapture(e.pointerId); slide(e); };
+$('strip').onpointermove = (e) => { if ($('strip').hasPointerCapture(e.pointerId)) slide(e); };
+
+// ---------- files ----------
+function download(name, data) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  toast(`Saved ${name}`);
+}
+const exportJson = () => download(`noiserep-luna-${new Date().toISOString().slice(0, 10)}.json`, state.history);
+$('export').onclick = () => {
+  if (!daysOf(state.history).length) { status('Nothing to export yet. The day on screen is a sample. Connect your band first.', 'info'); return; }
+  exportJson();
+  status('Exported every saved day as one JSON file.', 'ok');
 };
-
-const segWrap = document.querySelector('.seg');
-for (const b of document.querySelectorAll('.seg-btn')) {
-  b.onclick = () => {
-    if (state.view === b.dataset.view) return;
-    state.view = b.dataset.view;
-    segWrap.style.setProperty('--seg-i', VIEW_IDX[state.view] ?? 0);
-    for (const x of document.querySelectorAll('.seg-btn')) {
-      x.classList.toggle('on', x === b);
-      x.setAttribute('aria-selected', String(x === b));
-    }
-    unsettle();
-    const go = () => renderAll();
-    if (!document.startViewTransition || document.hidden) { go(); return; }
-    const vt = document.startViewTransition(go);
-    vt.ready.catch(() => {}); // aborted transition (tab hidden / rapid clicks) still applies the DOM update
-    vt.finished.catch(() => {});
-  };
-}
-
-const bind = (id, label, fn) => { $(id).onclick = () => guard(label, fn, $(id)); };
-bind('connect', 'Connect', connectAndPull);
-bind('disconnect', 'Disconnect', async () => { await link.disconnect(); status('Disconnected. Band is free for other apps.', 'info'); });
-bind('sync', 'Sync', runSync);
-bind('auditBtn', 'Audit', runAudit);
-bind('probe', 'Probe', runProbe);
-bind('liveBtn', 'Live stream', () => link.setLive(!link.live));
-
-// Hamburger menu (developer actions) with animated open/close, outside-click and Esc to dismiss.
-const menu = $('menu');
-const menuBtn = $('menuBtn');
-function closeAnimated(el, after) {
-  if (el.hidden) return;
-  el.classList.add('closing');
-  el.addEventListener('animationend', () => { el.hidden = true; el.classList.remove('closing'); after?.(); }, { once: true });
-}
-function setMenu(open) {
-  menuBtn.setAttribute('aria-expanded', String(open));
-  if (open) { menu.hidden = false; menu.querySelector('.menu-item').focus({ preventScroll: true }); } else closeAnimated(menu);
-}
-menuBtn.onclick = (e) => { e.stopPropagation(); setMenu(menu.hidden); };
-document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) setMenu(false); });
-menu.addEventListener('click', (e) => { if (e.target.closest('.menu-item')) setMenu(false); });
-
-function openLogs() { $('scrim').hidden = false; $('logs').hidden = false; $('logsClose').focus({ preventScroll: true }); }
-function closeLogs() { closeAnimated($('logs')); closeAnimated($('scrim')); }
-$('logsBtn').onclick = openLogs;
-$('logsClose').onclick = closeLogs;
-$('scrim').onclick = closeLogs;
-document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape') return;
-  if (!menu.hidden) { setMenu(false); menuBtn.focus(); }
-  if (!$('logs').hidden) closeLogs();
-});
-
-const exportJson = () => download(`noiserep-luna-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(state.history));
-$('export').onclick = exportJson;
-$('capture').onclick = () => download(`noiserep-luna-capture-${new Date().toISOString().replace(/[:.]/g, '-')}.json`,
-  JSON.stringify({ exported: new Date().toISOString(), frames: link.capture }));
+$('capture').onclick = () => download(`noiserep-luna-capture-${new Date().toISOString().replace(/[:.]/g, '-')}.json`, { exported: new Date().toISOString(), frames: link.capture });
 $('clear').onclick = () => {
-  const dlg = $('confirmDlg');
-  dlg.returnValue = '';
-  dlg.onclose = async () => {
-    if (dlg.returnValue !== 'ok') return;
+  const dialog = $('wipe');
+  dialog.returnValue = '';
+  dialog.onclose = async () => {
+    if (dialog.returnValue !== 'delete') return;
     try {
       state.history = await latest(); // unreadable store: stop here, before anything is deleted
       exportJson(); // the band may no longer hold these days, so always leave a copy
       await clearHistory();
       pending = [];
       state.history = await load();
-    } catch (e) { status(`Could not clear the cache: ${e.message}`, 'error'); return; }
+      status('Saved days deleted. The backup file is in your downloads.', 'ok');
+    } catch (e) { status(`Could not clear the saved data: ${e.message}`, 'error'); return; }
     state.day = null;
-    unsettle();
+    state.minute = null;
     renderAll();
-    toast('Local cache cleared');
   };
-  dlg.showModal();
+  dialog.showModal();
 };
 
-window.addEventListener('scroll', () => $('topbar').classList.toggle('scrolled', window.scrollY > 6), { passive: true });
+// ---------- start ----------
 navigator.storage?.persist?.().catch(() => {}); // ask the browser not to evict saved history
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-buttons();
-renderAll();
-tryAutoConnect();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => log(`offline copy: ${e.message}`));
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+show('health');
+load().then((h) => { if (!pending.length && !state.history.lastSync) state.history = h; }, (e) => { // persist() then refuses to overwrite it
+  status(`Saved days could not be opened (${e.message}). They were not deleted. Reload the page to try again.`, 'error');
+}).then(() => {
+  renderAll();
+  if (installed && !location.hash) location.hash = '#app'; // the home-screen icon opens the app, not the landing page
+  if (location.hash === '#app') tryAutoConnect();
+});

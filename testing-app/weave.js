@@ -22,7 +22,7 @@ float x=px.x*P/R.x;col*=mix(.74,1.,smoothstep(0.,.13,x)*smoothstep(1.,.87,x));
 float seam=min(abs(px.y-D.x),abs(px.y-D.y));col*=mix(.35,1.,smoothstep(0.,16.,seam));
 gl_FragColor=vec4(col,1.);}`;
 
-/** Draws into `canvas`; the strap turns black behind `darkEl`. Returns { hit(x, y, amp), setBpm(n) } in page pixels. */
+/** Draws into `canvas`; the strap turns black behind `darkEl`. Returns { hit(x, y, amp), setBpm(n or null) } in page pixels. */
 export function startWeave(canvas, darkEl, still) {
   const idle = { hit() {}, setBpm() {} };
   const gl = canvas.getContext('webgl', { alpha: false, antialias: false, powerPreference: 'low-power' });
@@ -43,7 +43,7 @@ export function startWeave(canvas, darkEl, still) {
   document.documentElement.classList.add('gl');
   canvas.addEventListener('webglcontextlost', () => document.documentElement.classList.remove('gl'));
 
-  let waves = [], bpm = 58, nextBeat = performance.now() + 700, ratio = 1;
+  let waves = [], bpm = null, nextBeat = performance.now() + 700, ratio = 1, drawn = '';
   const hit = (x, y, amp) => { if (!still) waves = [...waves.slice(-7), { x, y, amp, t: performance.now() }]; };
   function size() {
     // ponytail: capped pixel ratio keeps integrated GPUs at 60 fps; raise it if the yarn looks soft.
@@ -52,18 +52,21 @@ export function startWeave(canvas, darkEl, still) {
     gl.viewport(0, 0, canvas.width, canvas.height);
   }
   function draw(now) {
-    const dark = darkEl.getBoundingClientRect(), data = new Float32Array(32);
     waves = waves.filter((w) => now - w.t < 2600);
+    const dark = darkEl.getBoundingClientRect(), data = new Float32Array(32);
+    const view = [scrollY, dark.top, dark.bottom, canvas.width, canvas.height, waves.length].join();
+    if (!waves.length && view === drawn) return; // nothing moved: let the GPU sleep
+    drawn = view;
     waves.forEach((w, i) => data.set([w.x, w.y, (now - w.t) / 1000, w.amp], i * 4));
     gl.uniform2f(at.R, canvas.width, canvas.height); gl.uniform1f(at.P, ratio); gl.uniform1f(at.S, scrollY);
     gl.uniform2f(at.D, dark.top + scrollY, dark.bottom + scrollY); gl.uniform4fv(at.W, data);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   function loop(now) {
-    if (now >= nextBeat) { // the strap has a pulse: two quick beats, then rest
+    if (now >= nextBeat && (bpm || scrollY < innerHeight)) { // a pulse of two quick beats: yours when live, idle only by the hero
       const x = innerWidth * .5, y = scrollY + innerHeight * .62;
       hit(x, y, 5); setTimeout(() => hit(x, y, 3), 190);
-      nextBeat = now + 60000 / bpm;
+      nextBeat = now + 60000 / (bpm ?? 58);
     }
     draw(now); requestAnimationFrame(loop);
   }
@@ -71,5 +74,5 @@ export function startWeave(canvas, darkEl, still) {
   addEventListener('resize', () => { size(); if (still) draw(performance.now()); });
   if (still) { draw(performance.now()); addEventListener('scroll', () => draw(performance.now()), { passive: true }); } else requestAnimationFrame(loop);
   addEventListener('pointerdown', (e) => { if (!e.target.closest('button,a')) hit(e.pageX, e.pageY, 12); });
-  return { hit, setBpm(n) { bpm = Math.min(220, Math.max(35, n)); } };
+  return { hit, setBpm(n) { bpm = n && Math.min(220, Math.max(35, n)); } };
 }

@@ -50,15 +50,15 @@ function shortSummary(rec) {
 
 /** Concise protocol connection overview for developers. */
 export function renderProtocolSummary({ connected, deviceName, live, frameCount }) {
-  return `<section class="card panel tech-spec">
-    <div class="panel-head"><h3>Protocol Connection Summary</h3><span class="tech-tag">${connected ? 'BLE ACTIVE' : 'IDLE'} · ${frameCount} frames</span></div>
+  return `<section class="panel">
+    <div class="panel-head"><h3>Protocol</h3><span class="tech-tag">${connected ? 'BLE ACTIVE' : 'IDLE'} · ${frameCount} frames</span></div>
     <div class="spec-grid">
-      <div><small>Bands & Scan Filters</small><code>Noise_REP_* / Luna* / LUNA* (R1)</code></div>
-      <div><small>GATT Service (807f)</small><code>16186f00-0000-1000-8000-00807f9b34fb</code></div>
+      <div><small>Bands it looks for</small><code>Noise_REP_* / Luna* / LUNA* (R1)</code></div>
+      <div><small>GATT service</small><code>16186f00-0000-1000-8000-00807f9b34fb</code></div>
       <div><small>Characteristics</small><code>6f01 Notify/ACK · 6f02 Cmd/ACK · 6f03 Sport</code></div>
-      <div><small>Transport Framing</small><code>[00 00 00 00 n] ↔ [00 00 01 01/00] · ≤242 B</code></div>
-      <div><small>Active Link / Auth</small><code>${esc(deviceName || 'Unpaired')} · Cleartext (No PIN) · ${live ? '164 Live ON' : '420 10s Poll'}</code></div>
-      <div><small>Safety Policy</small><code>Read-only allowlist (115, 121, 123 blocked)</code></div>
+      <div><small>Framing</small><code>[00 00 00 00 n] ↔ [00 00 01 01/00] · ≤242 B</code></div>
+      <div><small>Link</small><code>${esc(deviceName || 'Unpaired')} · Cleartext (No PIN) · ${live ? '164 Live ON' : '420 10s Poll'}</code></div>
+      <div><small>Safety</small><code>Allowlist: reads, plus buzz 233 (115, 121, 123 blocked)</code></div>
     </div>
   </section>`;
 }
@@ -93,18 +93,18 @@ export function renderShortTech(history, day, frames = [], live = null) {
     return `<div class="fline ${f.dir}"><b>${t}</b> <em>${f.dir.toUpperCase()}</em> <code>${esc(f.name)} (${f.type ?? '?'})</code> <span>${esc(f.note)}</span></div>`;
   }).join('') || '<p class="muted small">No BLE frames exchanged yet in this session.</p>';
 
-  return `<section class="card panel">
-    <div class="panel-head"><h3>Decoded Data Summary</h3><small class="muted">${esc(day || 'No day')}</small></div>
+  return `<section class="panel">
+    <div class="panel-head"><h3>Decoded records</h3><small class="muted">${esc(day || 'No day')}</small></div>
     ${liveRow}
     ${(rows || fileRows)
       ? `<div class="table-wrap"><table class="tech-table">
-          <thead><tr><th>Cmd</th><th>Metric / File</th><th>Wire Format</th><th>Short Decoded Summary</th></tr></thead>
+          <thead><tr><th>Cmd</th><th>Metric or file</th><th>Wire format</th><th>Decoded</th></tr></thead>
           <tbody>${rows}${fileRows}</tbody>
         </table></div>`
       : '<p class="muted small">No synced records yet.</p>'}
   </section>
-  <section class="card panel">
-    <div class="panel-head"><h3>Live Packet Trace</h3><small class="muted">Latest ${Math.min(frames.length, 25)} frames</small></div>
+  <section class="panel">
+    <div class="panel-head"><h3>Live packets</h3><small class="muted">Latest ${Math.min(frames.length, 25)} frames</small></div>
     <div class="trace-list">${frameLines}</div>
   </section>`;
 }
@@ -132,18 +132,18 @@ export function renderFirmwareAuditTech(audit) {
     <td data-label="Decoded reply">${esc(p.summary)}</td>
   </tr>`).join('');
 
-  return `<section class="card panel anim-in">
+  return `<section class="panel">
     <div class="panel-head">
-      <h3>Firmware Diff Summary (1.4.4 → ${esc(audit.liveFw || '1.4.5')})</h3>
+      <h3>Firmware difference (1.4.4 → ${esc(audit.liveFw || '1.4.5')})</h3>
       <span class="tech-tag">${audit.appNotes.newlySupported.length ? `NEW CMDS: ${audit.appNotes.newlySupported.join(',')}` : 'READ-ONLY DIFF'}</span>
     </div>
     <div class="table-wrap"><table class="tech-table">
-      <thead><tr><th>Update Area</th><th>BLE Cmds</th><th>Live Cross-Check Result</th></tr></thead>
+      <thead><tr><th>Update area</th><th>Commands</th><th>Your band</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
-    ${probeRows ? `<details class="drawer"><summary>Decoded Probe Registers (${audit.probeList.length} GET cmds)</summary>
+    ${probeRows ? `<details class="drawer"><summary>Settings read (${audit.probeList.length} GET cmds)</summary>
       <div class="table-wrap"><table class="tech-table">
-        <thead><tr><th>Cmd</th><th>Register</th><th>Decoded Reply</th></tr></thead>
+        <thead><tr><th>Cmd</th><th>Register</th><th>Reply</th></tr></thead>
         <tbody>${probeRows}</tbody>
       </table></div>
     </details>` : ''}

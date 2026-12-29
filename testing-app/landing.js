@@ -1,11 +1,13 @@
-// Landing page behaviour. Every byte, error and band action shown here comes from the real SDK bundle.
-import { NoiseRepClient, NoiseRepTransport, WebBluetoothAdapter, companionCmd, encode, hex } from './ble-sdk.js';
+// Everything around the web app: strap, headline, buzz pads, SDK install and the erase demo.
+// The bytes and errors shown come from the real SDK bundle; the pads share the web app's one Bluetooth link.
+import { NoiseRepTransport, companionCmd, encode, hex } from './sdk/ble-sdk.js';
+import { connectBand, link, NO_BLUETOOTH, watch } from './app.js';
 import { startWeave } from './weave.js';
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FORCE = { light: { amp: 7, ms: 160, px: 1.5, hz: 185 }, medium: { amp: 15, ms: 260, px: 4, hz: 160 }, hard: { amp: 30, ms: 430, px: 9, hz: 135 } };
-const weave = startWeave($('weave'), $('dark'), calm);
+const weave = startWeave($('weave'), $('app'), calm);
 
 // ---------- headline letters: they stretch as the buzz runs through them ----------
 const letters = [...document.querySelectorAll('h1 span')].flatMap((line) => {
@@ -44,32 +46,32 @@ function hum({ ms, hz, px }) {
   } catch { /* no audio output: the page still shakes */ }
 }
 
+// Each pad wears its buzz as stitches: same rhythm, three strengths.
+for (const b of document.querySelectorAll('.pads button')) {
+  const reach = { light: 5, medium: 15, hard: 30 }[b.dataset.l];
+  const stitches = Array.from({ length: 11 }, (_, i) => { const y = reach * (0.35 + 0.65 * Math.abs(Math.sin(i * 1.9 + 0.6))); return `M${5 + i * 11} ${(35 - y).toFixed(1)}V${(35 + y).toFixed(1)}`; });
+  b.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 120 70" aria-hidden="true"><path d="${stitches.join('')}"/></svg>`);
+}
+
 const centre = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2 + scrollY]; };
 
 // ---------- real band ----------
-let client = null;
 const say = (text) => { $('note').textContent = text; };
-async function pair() {
-  if (client) { const old = client; client = null; await old.disconnect(); $('pair').textContent = 'Connect my band'; say('Disconnected. The band is free for other apps.'); return; }
-  if (!navigator.bluetooth) { say('This browser has no Bluetooth. Use Chrome or Edge, or Safari with BEACIO on iPhone.'); return; }
-  $('pair').disabled = true;
-  say('Pick your band. Close NoiseFit or Luna first.');
-  const next = new NoiseRepClient(new WebBluetoothAdapter(), {
-    onLive: (s) => { if (!client || !s.heart_rate) return; weave.setBpm(s.heart_rate); say(`Live from your wrist: ${s.heart_rate} bpm. The strap beats with you.`); },
-  });
+watch(({ connected, busy, live }) => {
+  $('pair').textContent = connected ? 'Disconnect' : 'Connect my band';
+  $('pair').disabled = busy;
+  weave.setBpm(connected ? live?.heart_rate ?? null : null);
+  if (connected && live?.heart_rate) say(`Live from your wrist: ${live.heart_rate} bpm. The strap beats with you.`);
+});
+$('pair').onclick = async () => {
+  if (!navigator.bluetooth) { say(NO_BLUETOOTH); return; }
   try {
-    await next.connect();
-    client = next;
-    await next.setLive(true);
-    $('pair').textContent = 'Disconnect';
+    if (link.connected) { await link.disconnect(); say('Disconnected. The band is free for other apps.'); return; }
+    say('Pick your band. Close NoiseFit or Luna first.');
+    await connectBand();
     say('Connected. The pads now buzz your wrist and save that strength on the band.');
-  } catch (e) {
-    client = null;
-    await next.disconnect().catch(() => {}); // stop its auto-reconnect
-    say(`Not connected: ${e.message}`);
-  } finally { $('pair').disabled = false; }
-}
-$('pair').onclick = pair;
+  } catch (e) { say(`Not connected: ${e.message}`); }
+};
 
 async function buzz(btn) {
   const level = btn.dataset.l, force = FORCE[level];
@@ -77,11 +79,15 @@ async function buzz(btn) {
   $('call').textContent = `band.buzz('${level}')`;
   $('bytes').textContent = hex(companionCmd.setVibration(level));
   weave.hit(...centre(btn), force.amp);
+  btn.classList.add('buzzing');
+  setTimeout(() => btn.classList.remove('buzzing'), force.ms * 1.6);
   shake(force); hum(force); navigator.vibrate?.(force.ms);
-  if (!client) { say(`${btn.textContent}. Connect a band to feel it for real.`); return; }
-  try { await client.buzz(level); say(`Sent to your wrist: ${level}.`); } catch (e) { say(`Band did not buzz: ${e.message}`); }
+  if (!link.connected) { say(`${btn.textContent.trim()}. Connect a band to feel it for real.`); return; }
+  try { await link.buzz(level); say(`Sent to your wrist: ${level}.`); } catch (e) { say(`Band did not buzz: ${e.message}`); }
 }
 for (const b of document.querySelectorAll('.pads button')) b.onclick = () => buzz(b);
+
+for (const a of document.querySelectorAll('.cta a')) a.addEventListener('click', () => weave.hit(...centre(a), 18));
 
 // ---------- signals: ticks per hour at the band's real sample rates ----------
 $('sigs').innerHTML = [

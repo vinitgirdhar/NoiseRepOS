@@ -1,5 +1,5 @@
 // Sync progress visual for the Noise REP sync.
-// Only renderProgress touches the DOM; importing this module in Node is safe.
+// Only renderProgress touches the DOM; importing this module in Node is safe. Styles are in app.css.
 
 const STEPS = [
   ['device', 'Device info'],
@@ -9,29 +9,6 @@ const STEPS = [
   ['files', 'Beat files'],
   ['done', 'Done'],
 ];
-
-const CSS = `
-.pv-steps{list-style:none;margin:0 0 12px;padding:0;display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
-.pv-step{display:flex;flex-direction:column;align-items:center;gap:4px;color:#636369;font-size:10.5px;font-weight:500;text-align:center;line-height:1.2}
-.pv-dot{width:22px;height:22px;border-radius:50%;border:1px solid rgba(60,60,67,.18);background:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;transition:all .25s ease}
-.pv-past{color:#1d1d1f}
-.pv-past .pv-dot{background:#34c759;border-color:#34c759;color:#fff}
-.pv-current{color:#1d1d1f;font-weight:600}
-.pv-current .pv-dot{background:#0071e3;border-color:#0071e3;color:#fff;animation:pv-pulse 1.5s ease-in-out infinite}
-.pv-future{opacity:.55}
-.pv-card{background:#f5f5f7;border:1px solid rgba(60,60,67,.10);border-radius:12px;padding:11px 13px;font-size:13px;color:#1d1d1f;margin-bottom:6px}
-.pv-row{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
-.pv-sub{color:#52525b;font-size:12px;margin-top:4px}
-.pv-track{height:6px;background:rgba(60,60,67,.12);border-radius:99px;overflow:hidden;margin:8px 0}
-.pv-fill{height:100%;width:0;background:linear-gradient(90deg,#0071e3,#34c759);border-radius:99px;transition:width .35s cubic-bezier(.22,1,.36,1)}
-.pv-indet .pv-fill{width:100%;background:repeating-linear-gradient(45deg,#0071e3 0 8px,#5ac8fa 8px 16px);background-size:23px 23px;animation:pv-stripes 1s linear infinite}
-.pv-meta{color:#636369;font-size:12px;text-align:right;margin-top:4px}
-.pv-ok{color:#248a3d;font-weight:650;background:rgba(52,199,89,.12);border-color:rgba(52,199,89,.28)}
-.pv-hint{color:#636369}
-@keyframes pv-pulse{0%,100%{box-shadow:0 0 0 0 rgba(0,113,227,.38)}50%{box-shadow:0 0 0 6px rgba(0,113,227,0)}}
-@keyframes pv-stripes{to{background-position:23px 0}}
-@media (prefers-reduced-motion: reduce){.pv-current .pv-dot,.pv-indet .pv-fill{animation:none}.pv-fill{transition:none}}
-`;
 
 let host = null;      // element last rendered into
 let last = null;      // last info received
@@ -77,7 +54,7 @@ function values(info, now) {
     eta: eta ? `ETA ${eta}` : '',
     metric: info.metric ?? '',
     day: info.day ?? '',
-    chunks: `${num(info.chunks)} chunks · ${kb} KB received`,
+    chunks: `${num(info.chunks)} ${info.chunks === 1 ? 'chunk' : 'chunks'} · ${kb} KB received`,
     file: info.file ?? '',
     cap: Number.isFinite(info.filesCapMs) ? fmt(info.filesCapMs - inStage) : '--:--',
     summary: `Synced in ${fmt(elapsed)} · ${num(info.records)} records · ${num(info.chunks)} chunks · ${num(info.beats)} beats`,
@@ -141,14 +118,6 @@ function stopTimer() {
   }
 }
 
-function ensureCss() {
-  if (document.getElementById('progress-view-css')) return;
-  const style = document.createElement('style');
-  style.id = 'progress-view-css';
-  style.textContent = CSS;
-  document.head.appendChild(style);
-}
-
 export function renderProgress(el, info) {
   if (!info) {
     stopTimer();
@@ -158,7 +127,6 @@ export function renderProgress(el, info) {
     el.removeAttribute('data-pv-stage');
     return;
   }
-  ensureCss();
   const now = Date.now();
   track(info, now);
   host = el;
