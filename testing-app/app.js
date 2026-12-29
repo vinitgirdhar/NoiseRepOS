@@ -239,9 +239,24 @@ $('days').onclick = (e) => {
 const moveTo = (minute) => { state.minute = Math.min(1439, Math.max(0, Math.round(minute))); renderReadout(); };
 $('scrub').oninput = (e) => moveTo(Number(e.target.value));
 // The range input covers keyboards and screen readers; iOS only drags its thumb, so pointers are read from the strip.
-const slide = (e) => { const r = $('strip').getBoundingClientRect(); moveTo(((e.clientX - r.left) / r.width) * 1440); };
-$('strip').onpointerdown = (e) => { $('strip').setPointerCapture(e.pointerId); slide(e); };
-$('strip').onpointermove = (e) => { if ($('strip').hasPointerCapture(e.pointerId)) slide(e); };
+const strip = $('strip');
+const slide = (e) => { const r = strip.getBoundingClientRect(); moveTo(((e.clientX - r.left) / r.width) * 1440); };
+let landed = null; // a finger that may still be scrolling the page: it has to go sideways, or tap, to move the clasp
+strip.onpointerdown = (e) => {
+  strip.setPointerCapture(e.pointerId);
+  landed = e.pointerType === 'touch' ? { x: e.clientX, y: e.clientY } : null;
+  if (!landed) slide(e);
+};
+strip.onpointermove = (e) => {
+  if (!strip.hasPointerCapture(e.pointerId)) return;
+  if (landed && Math.abs(e.clientX - landed.x) <= Math.max(6, Math.abs(e.clientY - landed.y))) return;
+  landed = null;
+  slide(e);
+};
+strip.onpointerup = (e) => {
+  if (!strip.hasPointerCapture(e.pointerId)) return;
+  if (!landed || Math.hypot(e.clientX - landed.x, e.clientY - landed.y) < 10) slide(e);
+};
 
 // ---------- files ----------
 function download(name, data) {
