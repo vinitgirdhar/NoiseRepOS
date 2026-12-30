@@ -193,11 +193,53 @@ test('transport chunking, ACKs, out-of-order reassembly, NACK and resend handlin
     [READ_CHAR_UUID, '00 00 01 00'],
   ]);
 
+  // A lost packet is asked for again (00 00 01 05 + its number), then the message completes
+  t.resendAfterMs = 10;
+  notifyCb(READ_CHAR_UUID, Uint8Array.of(0, 0, 0, 0, 2, 0));
+  notifyCb(READ_CHAR_UUID, Uint8Array.of(1, 0, 0x08));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(writes.at(-1), [READ_CHAR_UUID, '00 00 01 05 02 00']);
+  notifyCb(READ_CHAR_UUID, Uint8Array.of(2, 0, 0x20));
+  assert.equal(hex(await t.recv(200)), '08 20');
+  const asked = writes.filter(([, w]) => w.startsWith('00 00 01 05')).length;
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(writes.filter(([, w]) => w.startsWith('00 00 01 05')).length, asked); // quiet once whole
+  t.resendAfterMs = 1500;
+
   // Band NACK rejection
   const nackSend = t.send(cmd.deviceInfo(), 242, 500);
   await new Promise((r) => setTimeout(r, 5));
   notifyCb(WRITE_CHAR_UUID, Uint8Array.of(0, 0, 1, 2));
   await assert.rejects(nackSend, /NACK/);
+});
+
+test('a stalled file ends after the quiet time even while live readings keep coming', async () => {
+  const LIVE = encode([[1, 165], [12, encode([[4, encode([[4, 70]])]])]]);
+  let onNotify = null, parts = [], live = null;
+  const frame = (p) => { onNotify(READ_CHAR_UUID, Uint8Array.of(0, 0, 0, 0, 1, 0)); onNotify(READ_CHAR_UUID, Uint8Array.of(1, 0, ...p)); };
+  const adapter = {
+    async connect(cb) { onNotify = cb; },
+    async disconnect() {},
+    isConnected: () => true,
+    async writeCharacteristic(uuid, b) {
+      if (uuid !== WRITE_CHAR_UUID) return;
+      if (!b[0] && !b[1]) { parts = []; setTimeout(() => onNotify(WRITE_CHAR_UUID, Uint8Array.of(0, 0, 1, 1)), 1); return; }
+      parts.push(...b.slice(2));
+      const type = field(Uint8Array.from(parts), 1);
+      setTimeout(() => {
+        frame(encode([[1, type], [100, 0]]));
+        if (type === 117) { frame(fx('036_file.bin')); live = setInterval(() => frame(LIVE), 10); }
+      }, 1);
+    },
+  };
+  const client = new NoiseRepClient(adapter);
+  await client.connect();
+  const t0 = Date.now();
+  const res = await client.sync({ fileWaitMs: 100, filesCapMs: 20000 });
+  clearInterval(live);
+  await client.disconnect();
+  assert.equal(res.files[0].complete, false);
+  assert.ok(Date.now() - t0 < 8000, `took ${Date.now() - t0} ms`);
 });
 
 test('NoiseRepClient streams live, syncs read-only without 115, and allows opt-in 115 confirm', async () => {

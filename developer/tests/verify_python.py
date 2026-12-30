@@ -120,6 +120,57 @@ async def check_vibration():
     assert band.sent == [233, 161]
 
 
+async def check_lost_packet():
+    writes = []
+
+    class Radio:
+        async def write_gatt_char(self, uuid, data, response=False):
+            writes.append(bytes(data).hex(" "))
+
+    normal, nr.RESEND_AFTER = nr.RESEND_AFTER, 0.01
+    link = nr.NoiseRepBandTransport(Radio())
+    link.on_notify("r", bytes([0, 0, 0, 0, 2, 0]))
+    link.on_notify("r", bytes([1, 0, 0x08]))
+    await asyncio.sleep(0.1)
+    assert "00 00 01 05 02 00" in writes, writes  # packet 2 never came: asked for again
+    link.on_notify("r", bytes([2, 0, 0x20]))
+    assert await link.recv(1) == bytes([0x08, 0x20])
+    asked = len(writes)
+    await asyncio.sleep(0.1)
+    assert len(writes) == asked and writes[-1] == "00 00 01 00"  # quiet once whole
+    nr.RESEND_AFTER = normal
+
+
+async def check_stalled_file():
+    live = nr.encode_proto([(1, 165)])
+
+    class Chatty:  # answers every command, sends one file chunk after 117, then live readings for ever
+        last_part = 0.0
+
+        def __init__(self):
+            self.queue, self.chatty = [], False
+
+        async def send(self, payload):
+            cid = nr.field(payload, 1)
+            self.queue.append(nr.encode_proto([(1, cid), (100, 0)]))
+            if cid == 117:
+                self.queue.append((FX / "036_file.bin").read_bytes())
+                self.chatty = True
+
+        async def recv(self, timeout):
+            if self.queue:
+                return self.queue.pop(0)
+            await asyncio.sleep(min(timeout, 0.01))
+            if self.chatty and timeout > 0.01:
+                return live
+            raise asyncio.TimeoutError
+
+    out = await asyncio.wait_for(nr.run_sync(Chatty(), file_wait=0.2), 10)
+    assert out["files"][0]["chunks"] == 1
+
+
+asyncio.run(check_lost_packet())
+asyncio.run(check_stalled_file())
 asyncio.run(check_safety())
 asyncio.run(check_vibration())
 print("Python SDK fixture verification: ALL CHECKS PASSED")

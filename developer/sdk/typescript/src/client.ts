@@ -2,6 +2,7 @@ import { cmd, companionCmd, todayMidnightInput } from './commands.ts';
 import {
   CMD,
   FALLBACK_METRIC_IDS,
+  FILE_GAP_MS,
   FILE_IDLE_TIMEOUT_MS,
   FILE_TOTAL_CAP_MS,
   LIVE_DRAIN_PAUSE_MS,
@@ -658,7 +659,7 @@ export class NoiseRepClient {
       };
 
       const out: SyncResult = { device: null, index: [], records: [], files: [], other: [], unknown: [] };
-      const chunks: Array<{ name: string; flag: number; bytes: Uint8Array }> = [];
+      let chunks: Array<{ name: string; flag: number; bytes: Uint8Array }> = [];
 
       const ingestDecoded = (decoded: DecodedPayload, raw: Uint8Array, label: string): void => {
         if (decoded.kind === 'device') {
@@ -668,6 +669,7 @@ export class NoiseRepClient {
         } else if (decoded.kind === 'fitness') {
           out.records.push(decoded);
         } else if (decoded.kind === 'file') {
+          if (decoded.flag === 0) chunks = chunks.filter((c) => c.name !== decoded.name); // the band started this file over
           chunks.push({ name: decoded.name, flag: decoded.flag, bytes: decoded.bytes });
           const bytes = chunks.reduce((n, c) => n + c.bytes.length, 0);
           report(`files: ${chunks.length} chunks (${Math.round(bytes / 1024)} KB)`, {
@@ -756,17 +758,23 @@ export class NoiseRepClient {
       // 117 alone triggers the file push. Never add 123: it makes the band delete synced data.
       await ask(cmd.ctl117(), 'ctl117');
 
+      // Only file data keeps this waiting: live readings or another app's traffic must not.
       const filesDeadline = Date.now() + filesCapMs;
-      while (Date.now() < filesDeadline) {
+      let lastFileAt = Date.now();
+      let quietMs = fileWaitMs;
+      for (;;) {
+        const end = Math.min(filesDeadline, Math.max(lastFileAt, this.transport.lastPartAt) + quietMs);
+        if (Date.now() >= end) break;
+        const raw = await this.transport.recv(end - Date.now()).catch(() => null);
+        if (!raw) continue; // time is up, unless packets of a slow chunk moved `end`
         try {
-          const raw = await this.transport.recv(Math.min(fileWaitMs, filesDeadline - Date.now()));
-          try {
-            ingestDecoded(decodePayload(raw), raw, 'push');
-          } catch (err) {
-            out.unknown.push({ label: 'push', error: String(err), hex: hex(raw) });
-          }
-        } catch {
-          break;
+          const decoded = decodePayload(raw);
+          ingestDecoded(decoded, raw, 'push');
+          if (decoded.kind !== 'file') continue;
+          lastFileAt = Date.now();
+          quietMs = decoded.flag === 2 ? Math.min(FILE_GAP_MS, fileWaitMs) : fileWaitMs;
+        } catch (err) {
+          out.unknown.push({ label: 'push', error: String(err), hex: hex(raw) });
         }
       }
 

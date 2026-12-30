@@ -473,11 +473,15 @@ public final class NoiseRepManager: NSObject, @unchecked Sendable {
         _ = await ask(NoiseRepCommands.ctl117(), label: "ctl117")
 
         let fileCapDeadline = Date().addingTimeInterval(NoiseRepProtocol.fileTotalCapSeconds)
-        while Date() < fileCapDeadline {
-            let wait = min(NoiseRepProtocol.fileIdleTimeoutSeconds, max(0.05, fileCapDeadline.timeIntervalSinceNow))
-            guard let raw = try? await transport.recv(timeoutSeconds: wait) else { break }
-            if let decoded = try? NoiseRepDecoder.decodePayload(raw) {
-                ingest(decoded, label: "push")
+        // Only file data keeps this waiting: live readings or another app's traffic must not.
+        var quietDeadline = Date().addingTimeInterval(NoiseRepProtocol.fileIdleTimeoutSeconds)
+        while true {
+            let wait = min(quietDeadline, fileCapDeadline).timeIntervalSinceNow
+            guard wait > 0, let raw = try? await transport.recv(timeoutSeconds: wait) else { break }
+            guard let decoded = try? NoiseRepDecoder.decodePayload(raw) else { continue }
+            ingest(decoded, label: "push")
+            if case .file = decoded {
+                quietDeadline = Date().addingTimeInterval(NoiseRepProtocol.fileIdleTimeoutSeconds)
             }
         }
 

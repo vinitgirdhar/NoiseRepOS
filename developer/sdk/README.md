@@ -7,7 +7,7 @@ the band itself; that needs the vendor's firmware source, toolchain and signing 
 
 | Platform | Folder | Install |
 |---|---|---|
-| Web, React Native, Node (TypeScript) | [`typescript/`](./typescript) | `npm install https://noiserep-os.vercel.app/sdk/noiserep-ble-sdk-1.1.0.tgz` |
+| Web, React Native, Node (TypeScript) | [`typescript/`](./typescript) | `npm install https://noiserep-os.vercel.app/sdk/noiserep-ble-sdk-1.1.1.tgz` |
 | Desktop (Python 3.10+) | [`python/`](./python) | `pip install "git+https://github.com/vinitgirdhar/NoiseRepOS#subdirectory=developer/sdk/python"` |
 | iOS / macOS (Swift) | [`ios-swift/`](./ios-swift) | Xcode: File > Add Package Dependencies > Add Local, pick this folder |
 

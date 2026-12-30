@@ -37,6 +37,11 @@ export const REPLY_TIMEOUT_MS = 6_000;
 export const RECV_TIMEOUT_MS = 10_000;
 export const LIVE_DRAIN_PAUSE_MS = 1_500;
 export const FILE_IDLE_TIMEOUT_MS = 12_000;
+/** Wait after a file's last chunk, only to see if another file follows. */
+export const FILE_GAP_MS = 5_000;
+/** Silence inside an incoming message before a lost packet is asked for again. */
+export const RESEND_AFTER_MS = 1_500;
+export const RESEND_TRIES = 5;
 export const FILE_TOTAL_CAP_MS = 180_000;
 export const MAX_SILENT_POLLS = 3;
 export const RECONNECT_BASE_MS = 1_000;

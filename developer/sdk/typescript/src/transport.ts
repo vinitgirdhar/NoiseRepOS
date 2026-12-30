@@ -7,6 +7,8 @@ import {
   ERASE_COMMANDS,
   ERASE_WARNING,
   RECV_TIMEOUT_MS,
+  RESEND_AFTER_MS,
+  RESEND_TRIES,
   SAFE_COMMANDS,
   WRITE_CHAR_UUID,
   WRITE_TIMEOUT_MS,
@@ -38,6 +40,7 @@ export interface BleTransportAdapter {
 interface IncomingStream {
   expectedChunks: number;
   parts: Map<number, Uint8Array>;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 /** Thrown before any byte is written when a command could erase or change the band. */
@@ -80,6 +83,9 @@ export class NoiseRepTransport {
   private ackResolver: ((status: number, resendSeq?: number) => void) | null = null;
 
   writeTimeoutMs = WRITE_TIMEOUT_MS;
+  resendAfterMs = RESEND_AFTER_MS;
+  /** When a packet of a multi-packet message last arrived (ms epoch, 0 = never). */
+  lastPartAt = 0;
   idleListener: ((msg: Uint8Array) => void) | null = null;
   actListener: ((msg: Uint8Array) => void) | null = null;
   onFrame: ((dir: 'tx' | 'rx', bytes: Uint8Array) => void) | null = null;
@@ -128,7 +134,10 @@ export class NoiseRepTransport {
       const kind = data[2];
       if (kind === 0) {
         const expectedChunks = data.length >= 6 ? data[4] | (data[5] << 8) : 0;
-        this.streams.set(charUuid, { expectedChunks, parts: new Map() });
+        clearTimeout(this.streams.get(charUuid)?.timer);
+        const stream: IncomingStream = { expectedChunks, parts: new Map() };
+        this.streams.set(charUuid, stream);
+        this.watchLoss(charUuid, stream);
         this.writeRaw(charUuid, ACK_START).catch((err) => this.log(`ack-start error: ${err}`));
       } else if (kind === 1 && data.length >= 4 && this.ackResolver) {
         const status = data[3];
@@ -142,7 +151,10 @@ export class NoiseRepTransport {
     if (!stream) return;
 
     stream.parts.set(seq, data.slice(2));
+    if (stream.expectedChunks > 1) this.lastPartAt = Date.now();
+    this.watchLoss(charUuid, stream);
     if (stream.expectedChunks > 0 && stream.parts.size >= stream.expectedChunks) {
+      clearTimeout(stream.timer);
       this.streams.delete(charUuid);
       const keys = [...stream.parts.keys()].sort((a, b) => a - b);
       const totalLength = keys.reduce((n, k) => n + (stream.parts.get(k)?.length ?? 0), 0);
@@ -167,6 +179,19 @@ export class NoiseRepTransport {
       else if (this.idleListener) this.idleListener(full);
       else this.queuedMessages.push(full);
     }
+  }
+
+  /** The band waits for ever when one packet of a message is lost, so ask for it again (00 00 01 05 + packet number). */
+  private watchLoss(charUuid: string, stream: IncomingStream, tries = 0): void {
+    clearTimeout(stream.timer);
+    if (!stream.expectedChunks || tries >= RESEND_TRIES) return;
+    stream.timer = setTimeout(() => {
+      let seq = 1;
+      while (stream.parts.has(seq)) seq++;
+      this.log(`packet ${seq} of ${stream.expectedChunks} missing, asking again`);
+      this.writeRaw(charUuid, Uint8Array.of(0, 0, 1, 5, seq & 0xff, seq >> 8)).catch((err) => this.log(`resend error: ${err}`));
+      this.watchLoss(charUuid, stream, tries + 1);
+    }, this.resendAfterMs);
   }
 
   /** Send one serialized SEWear protobuf payload using chunked framing. */
@@ -257,6 +282,7 @@ export class NoiseRepTransport {
   }
 
   resetStreams(): void {
+    for (const stream of this.streams.values()) clearTimeout(stream.timer);
     this.streams.clear();
     this.queuedMessages.length = 0;
     this.acceptedRecordErase = new Set();

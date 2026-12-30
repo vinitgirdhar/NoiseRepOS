@@ -30,6 +30,9 @@ ACT_UUID = "16186f03-0000-1000-8000-00807f9b34fb"
 
 ACK_START = bytes([0x00, 0x00, 0x01, 0x01])
 ACK_END = bytes([0x00, 0x00, 0x01, 0x00])
+RESEND_AFTER = 1.5  # seconds of silence inside a message before a lost packet is asked for again
+RESEND_TRIES = 5
+FILE_GAP = 5.0  # seconds to wait after a file's last chunk, only to see if another file follows
 
 # Ids the transport sends without opt-in: reads, live stream (164), workout control (355) and
 # buzz (161 / 233), each used only by its own function.
@@ -567,11 +570,29 @@ class NoiseRepBandTransport:
         self.streams: dict[str, dict] = {}
         self.msgs: asyncio.Queue[bytes] = asyncio.Queue()
         self._tasks: set[asyncio.Task] = set()
+        self.last_part = 0.0  # time.monotonic() of the last packet of a multi-packet message
 
-    def on_notify(self, uuid: str, data: bytes) -> None:
-        task = asyncio.create_task(self._handle(uuid, data))
+    def _spawn(self, coro) -> None:
+        task = asyncio.create_task(coro)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+
+    def on_notify(self, uuid: str, data: bytes) -> None:
+        self._spawn(self._handle(uuid, data))
+
+    async def _watch_loss(self, uuid: str, stream: dict) -> None:
+        """The band waits for ever when one packet is lost, so ask for it again (00 00 01 05 + packet number)."""
+        tries, seen = 0, 0
+        while tries < RESEND_TRIES:
+            await asyncio.sleep(RESEND_AFTER)
+            if self.streams.get(uuid) is not stream:
+                return  # finished, or replaced by a new message
+            if len(stream["parts"]) != seen:
+                tries, seen = 0, len(stream["parts"])
+                continue
+            missing = next(i for i in range(1, stream["n"] + 1) if i not in stream["parts"])
+            await self.client.write_gatt_char(uuid, struct.pack("<HBBH", 0, 1, 5, missing), response=False)
+            tries += 1
 
     async def _handle(self, uuid: str, data: bytes) -> None:
         if len(data) < 3:
@@ -582,6 +603,8 @@ class NoiseRepBandTransport:
             if kind == 0:
                 n = struct.unpack_from("<H", data, 4)[0] if len(data) >= 6 else 0
                 self.streams[uuid] = {"n": n, "parts": {}}
+                if n:
+                    self._spawn(self._watch_loss(uuid, self.streams[uuid]))
                 await self.client.write_gatt_char(uuid, ACK_START, response=False)
             elif kind == 1 and len(data) >= 4:
                 if data[3] == 1:
@@ -594,6 +617,8 @@ class NoiseRepBandTransport:
         if not stream:
             return
         stream["parts"][idx] = data[2:]
+        if stream["n"] > 1:
+            self.last_part = time.monotonic()
         if stream["n"] and len(stream["parts"]) >= stream["n"]:
             full = b"".join(stream["parts"][k] for k in sorted(stream["parts"]))
             self.streams.pop(uuid, None)
@@ -705,15 +730,21 @@ async def run_sync(transport: NoiseRepBandTransport, file_wait: float = 12.0) ->
 
     # 117 alone triggers the file push. Never add 123: it makes the band delete synced data.
     await ask(cmd_ctl117())
+    # Only file data keeps this waiting: live readings or another app's traffic must not.
     deadline = time.monotonic() + 90.0
-    while time.monotonic() < deadline:
+    last_file, quiet = time.monotonic(), file_wait
+    while (end := min(deadline, max(last_file, transport.last_part) + quiet)) > time.monotonic():
         try:
-            raw = await transport.recv(min(file_wait, deadline - time.monotonic()))
-            d = decode_payload(raw)
-            if d["kind"] == "file":
-                chunks.append(d)
+            d = decode_payload(await transport.recv(end - time.monotonic()))
         except asyncio.TimeoutError:
-            break
+            continue  # time is up, unless packets of a slow chunk moved `end`
+        if d["kind"] != "file":
+            continue
+        if d["flag"] == 0:
+            chunks = [c for c in chunks if c["name"] != d["name"]]  # the band started this file over
+        chunks.append(d)
+        last_file = time.monotonic()
+        quiet = min(FILE_GAP, file_wait) if d["flag"] == 2 else file_wait
 
     groups: dict[str, list[dict[str, Any]]] = {}
     for c in chunks:

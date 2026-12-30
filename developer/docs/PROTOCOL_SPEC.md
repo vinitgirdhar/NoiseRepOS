@@ -248,8 +248,9 @@ After sending `117`, the band automatically pushes queued activity files (typica
 
 1. **Envelope:** `f16 -> f1 -> { f1: name (ASCII string), f2: data (bytes), f3: flag (0=first, 1=middle, 2=last) }`.
 2. **Assembly:** Group chunks by `name` (trailing `\0` stripped). Sort by flag rank (`0` < `1` < `2`) preserving arrival order for flag `1` middles. Verify completeness (`first.flag == 0 && last.flag == 2`).
-3. **Timeout Guard:** Stop waiting after **12 seconds** of silence or a **180-second hard cap** (prevents an infinite loop if the band didn't hear a chunk ACK and keeps retransmitting).
-4. **Decoding `*_RRI_Data.bin.txt`:**
+3. **Timeout Guard:** Stop after **12 seconds** without file data, or a **180-second hard cap**. Count only `4097` data: a live reading (`165`) must not restart the 12 seconds.
+4. **Lost Packet:** If a transfer goes quiet before all `n` packets arrive, send the Resend Request `00 00 01 05 sLo sHi` for the first missing packet, up to 5 times, 1.5 seconds apart. Without it a file can stop part-way. The request format is `[APK-CONFIRMED]`; the band's answer to it is not captured yet.
+5. **Decoding `*_RRI_Data.bin.txt`:**
    - Check optional 7-byte Xiaomi file header (`u32 LE ts` in `2000..2100`, `tz <= 96`, `ver <= 32`). **Observed Noise REP files have NO 7-byte header** (first 4 bytes are zero) — they start directly with samples!
    - Body is a dense array of **`uint16 LE` R-R interval slots at 1 slot per second** (`86400 * 2 = 172,800` bytes for ~24h).
    - `0x0000` and `0xFFFF` = no beat recorded (skip).

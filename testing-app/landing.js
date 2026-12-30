@@ -100,7 +100,7 @@ $('sigs').innerHTML = [
 
 // ---------- install ----------
 const KITS = {
-  TypeScript: ['npm install https://noiserep-os.vercel.app/sdk/noiserep-ble-sdk-1.1.0.tgz', `import { NoiseRepClient, WebBluetoothAdapter }
+  TypeScript: ['npm install https://noiserep-os.vercel.app/sdk/noiserep-ble-sdk-1.1.1.tgz', `import { NoiseRepClient, WebBluetoothAdapter }
   from '@noiserep/ble-sdk';
 
 const radio = new WebBluetoothAdapter();
