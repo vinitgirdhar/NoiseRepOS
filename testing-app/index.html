@@ -46,6 +46,7 @@
 <link rel="modulepreload" href="weave.js">
 <link rel="modulepreload" href="sdk/ble-sdk.js">
 <link rel="modulepreload" href="link.js">
+<link rel="modulepreload" href="bandlog.js">
 <link rel="modulepreload" href="noise.js">
 <link rel="modulepreload" href="store.js">
 <link rel="modulepreload" href="day.js">
@@ -157,6 +158,18 @@
         </div>
       </div>
       <p class="tip">React Native and custom Bluetooth stacks plug in through a small adapter. <a href="https://github.com/vinitgirdhar/NoiseRepOS/tree/main/developer/sdk">Read the SDK guide</a></p>
+    </div>
+  </div>
+  <div class="getlog">
+    <div>
+      <h3>Download your band's log</h3>
+      <p>One text file with everything your band gives: alarms, settings, synced days and the diary it writes about itself. The diary lines move into the file. Sleep, steps and alarms stay on the band.</p>
+      <p class="tip">It takes a few minutes, so keep this page open. The file holds health data and your band's serial number.</p>
+    </div>
+    <div>
+      <button class="kill" id="getlog">Download band log</button>
+      <a id="logfile" hidden>Save the file again</a>
+      <p id="logsay" role="status"></p>
     </div>
   </div>
 </div></section>

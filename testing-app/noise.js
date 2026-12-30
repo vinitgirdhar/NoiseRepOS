@@ -1,6 +1,6 @@
 // Noise REP & Luna Band BLE protocol (shared Model R1 / fw 1.4.4 hardware).
 // Xiaomi-wear-style chunked protobuf over vendor service 16186f00. No auth, no bonding.
-// Reads, plus one buzz command: Band.sendNow refuses every id outside ALLOWED, so nothing here can
+// Reads, plus buzz and the band log request: Band.sendNow refuses every id outside ALLOWED, so nothing here can
 // erase records (115 / 121 / 123), change the clock (48), unbind or restart the band.
 
 export const BAND_NAME_PREFIXES = ['Noise', 'Luna', 'LUNA'];
@@ -45,6 +45,7 @@ export const CMD_NAMES = {
   779: 'GET_SLEEP_STATE',
   780: 'GET_SLEEP_CFG',
   4097: 'FILE_INFO_UPDATE',
+  4109: 'PHONE_REQUEST_FILE_INFO_UPDATE',
 };
 
 // ---------- protobuf wire ----------
@@ -117,6 +118,7 @@ export const cmd = {
     return encode([[1, type], [9, encode([[1, encode([[1, date], [2, metric]])]])]]);
   },
   ctl117: () => encode([[1, 117]]),
+  bandLog: () => encode([[1, 4109]]),
   /** The one write this app makes: the band buzzes once and keeps that strength. */
   buzz: (level) => {
     if (!Object.hasOwn(BUZZ, level)) throw new RangeError(`unknown buzz level: ${level}`);
@@ -555,8 +557,9 @@ export const PROBES = [
 
 /** Commands that only read. Sync uses nothing else. */
 export const READ_ONLY = new Set([32, 112, 113, 117, 164, 420, ...PROBES.map(([id]) => id)]);
-/** The only command ids that may ever reach the band: the reads, plus buzz. Band.sendNow refuses the rest. */
-export const ALLOWED = new Set([...READ_ONLY, 233]);
+/** The only command ids that may ever reach the band; Band.sendNow refuses the rest. The reads, plus buzz (233), plus the
+ *  band log request (4109): NoiseFit sends that one every 16 minutes or so, and it moves log lines only, never health data. */
+export const ALLOWED = new Set([...READ_ONLY, 233, 4109]);
 
 /** Parse concatenated 7-byte sport IDs returned in 117 (`f9->f3`). */
 export function parseSportIds(raw) {
@@ -595,6 +598,7 @@ export function parseSportStatus(p) {
   };
 }
 
+const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']; // alarm repeat bits, bit 0 first
 /** Decode one read-only probe entry into { supported, summary } from raw reply tree/bytes. */
 export function decodeProbeEntry(probe) {
   const r = probe?.replies?.[0];
@@ -644,7 +648,7 @@ export function decodeProbeEntry(probe) {
       const desc = items.map((it) => {
         const d = sub(it, 2);
         const tm = d ? sub(d, 1) : null;
-        return tm ? `${String(field(tm, 1, 0)).padStart(2, '0')}:${String(field(tm, 2, 0)).padStart(2, '0')} (${field(d, 3, 0) ? 'ON' : 'OFF'})` : 'alarm';
+        return tm ? `${String(field(tm, 1, 0)).padStart(2, '0')}:${String(field(tm, 2, 0)).padStart(2, '0')} (${field(d, 3, 0) ? 'ON' : 'OFF'})${WEEK.filter((_, i) => (field(d, 2, 0) >> i) & 1).map((day) => ` ${day}`).join('')}` : 'alarm';
       }).join(', ');
       return { supported: true, count: items.length, max: maxC ?? null, summary: `${items.length} alarm(s)${maxC != null ? ` / max ${maxC}` : ''}${desc ? `: ${desc}` : ''}` };
     }

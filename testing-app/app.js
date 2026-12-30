@@ -6,19 +6,22 @@ import { lastMinute, readAt, renderStrip, sampleHistory, SAMPLE_DAY, SAMPLE_MINU
 import { esc, renderDeviceStrip, renderFirmwareAuditVisual, renderLive, renderPipeline, renderSettings, renderVisualData } from './ui.js';
 import { renderFirmwareAuditTech, renderProtocolSummary, renderShortTech } from './raw.js';
 import { buildFirmwareAudit } from './audit.js';
+import { addLog, buildLogFile } from './bandlog.js';
 
 const $ = (id) => document.getElementById(id);
 const VIEWS = ['health', 'band', 'raw'];
 const SAMPLE = sampleHistory();
-const state = { view: 'health', day: null, minute: null, live: null, worn: null, step: 'idle', busy: false, errors: 0, frames: [], history: EMPTY };
+const state = { view: 'health', day: null, minute: null, live: null, worn: null, step: 'idle', busy: false, errors: 0, drops: 0, frames: [], history: EMPTY };
 
 // ---------- messages ----------
 function log(msg) {
   const el = $('log');
   el.textContent = `${new Date().toLocaleTimeString()} ${msg}\n${el.textContent}`.slice(0, 40000);
 }
+let echo = null; // the band log button, further down the page, repeats these lines while it works
 /** tone: info | busy | ok | error */
 function status(text, tone = 'busy') {
+  echo?.(text);
   $('status').textContent = text;
   $('status').dataset.tone = tone;
 }
@@ -101,7 +104,7 @@ function renderAll() {
 // ---------- the link ----------
 export const link = createLink({
   log,
-  onStep: (step) => { state.step = step; renderAll(); },
+  onStep: (step) => { if (step === 'disconnected') state.drops += 1; state.step = step; renderAll(); },
   onStatus: () => renderAll(),
   onWear: (worn) => { state.worn = worn; renderAll(); },
   onLive: (v) => { state.live = v; renderAll(); },
@@ -195,6 +198,29 @@ async function runAudit() {
   if (!(await runProbe())) return;
   const { liveFw, counts, items } = audit();
   status(`Firmware ${liveFw || 'unknown'}: ${counts.verified + counts.changed} of ${items.length} areas working or changed.`, 'ok');
+}
+
+const runLog = () => busy(async () => {
+  status('Reading the band log.');
+  const text = await link.pullLog((bytes) => status(`Reading the band log: ${Math.ceil(bytes / 1024)} KB`));
+  if (!text) throw new Error('nothing new since NoiseFit or this page last asked');
+  await persist((h) => addLog(h, text));
+});
+
+/** Everything this band gives, as one text file. The log goes first: the band hands over each line only once.
+ *  A part that fails is named in the file instead of losing the rest. */
+export async function collectBandLog(say) {
+  echo = say;
+  try {
+    if (!link.connected) await connectBand();
+    const missing = [], parts = [['new log lines', runLog], ['settings', runProbe], ['synced days', runSync]];
+    for (const [name, run] of parts) {
+      const { drops } = state;
+      try { await run(); if (state.drops !== drops) throw new Error('the link dropped'); } catch (e) { missing.push(name); log(`${name}: ${e.message}`); }
+    }
+    if (missing.length === parts.length) throw new Error('the band did not answer. Close NoiseFit or Luna, then try again');
+    return { missing, text: buildLogFile({ history: state.history, frames: link.capture, deviceName: link.deviceName, missing }) };
+  } finally { echo = null; }
 }
 
 const syncNow = async () => { if (!link.connected) await connectBand(); await runSync(); };

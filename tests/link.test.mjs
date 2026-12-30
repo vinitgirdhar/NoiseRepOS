@@ -8,6 +8,9 @@ import { createLink } from '../testing-app/link.js';
 const BASIC = encode([[1, 165], [12, encode([[4, encode([[1, 307], [2, 800], [3, 233], [4, 70], [5, 97],
   [7, encode([[1, 59], [2, 2]])], [9, 0], [13, 53], [14, 821], [15, 92]])]])]]);
 
+const logChunk = (text, flag) => encode([[1, 4097], [16, encode([[1, encode([[1, new TextEncoder().encode('Luna_2026-12-3_V144.txt')],
+  [2, new TextEncoder().encode(text)], [3, flag]])]])]]);
+
 function fakeBand() {
   const sent = [];
   let parts = [], expect = 0;
@@ -35,6 +38,7 @@ function fakeBand() {
     setTimeout(() => notify([0, 0, 1, 0]), 1);
     const t = field(p, 1);
     if (t === 164 && field(field(p, 12), 3) === 0) reply(BASIC);
+    else if (t === 4109) for (const [text, flag] of [['first ', 0], ['last', 2]]) reply(logChunk(text, flag));
     else reply(encode([[1, t], [100, 0]])); // plain status for everything else
   }
   const device = new EventTarget();
@@ -70,6 +74,8 @@ test('stays connected, streams live, probes read-only, reconnects after a drop',
   assert.equal(results.length, PROBES.length);
   assert.ok(results.every((r) => r.replies.length >= 1));
   assert.deepEqual(fb.sent.filter((t) => PROBES.some(([id]) => id === t)).sort(), PROBES.map(([id]) => id).sort());
+
+  assert.equal(await link.pullLog(() => {}), 'first last'); // over the real chunked transport
 
   fb.drop(); // band goes away: link must come back by itself, live mode resumed
   assert.equal(link.connected, false);

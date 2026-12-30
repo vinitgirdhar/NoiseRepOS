@@ -1,7 +1,7 @@
 // Everything around the web app: strap, headline, buzz pads, SDK install and the erase demo.
 // The bytes and errors shown come from the real SDK bundle; the pads share the web app's one Bluetooth link.
 import { NoiseRepTransport, companionCmd, encode, hex } from './sdk/ble-sdk.js';
-import { connectBand, link, NO_BLUETOOTH, watch } from './app.js';
+import { collectBandLog, connectBand, link, NO_BLUETOOTH, watch } from './app.js';
 import { startWeave } from './weave.js';
 
 const $ = (id) => document.getElementById(id);
@@ -56,10 +56,12 @@ for (const b of document.querySelectorAll('.pads button')) {
 const centre = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2 + scrollY]; };
 
 // ---------- real band ----------
+let collecting = false;
 const say = (text) => { $('note').textContent = text; };
 watch(({ connected, busy, live }) => {
   $('pair').textContent = connected ? 'Disconnect' : 'Connect my band';
   $('pair').disabled = busy;
+  $('getlog').disabled = busy || collecting;
   weave.setBpm(connected ? live?.heart_rate ?? null : null);
   if (connected && live?.heart_rate) say(`Live from your wrist: ${live.heart_rate} bpm. The strap beats with you.`);
 });
@@ -141,6 +143,26 @@ show('TypeScript');
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('inst').textContent); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = 'Select it'; }
   setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500);
+};
+
+// ---------- band log ----------
+$('getlog').onclick = async () => {
+  const tell = (text) => { $('logsay').textContent = text; }, file = $('logfile');
+  if (!navigator.bluetooth) { tell(NO_BLUETOOTH); return; }
+  collecting = true;
+  $('getlog').disabled = true;
+  try {
+    const { text, missing } = await collectBandLog(tell);
+    URL.revokeObjectURL(file.href);
+    file.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    file.download = `noiserep-band-log-${new Date().toLocaleString('sv').slice(0, 16).replace(' ', '-').replace(':', '')}.txt`;
+    file.hidden = false; // stays on the page: some phones block a download that starts by itself
+    file.click();
+    tell(missing.length ? `Saved, but without: ${missing.join(', ')}. Close NoiseFit, then try again to add them.` : 'Saved. Every part was read.');
+  } catch (e) { tell(`No file saved: ${e.message}`); } finally {
+    collecting = false;
+    $('getlog').disabled = false;
+  }
 };
 
 // ---------- the guard, for real: an SDK transport with 123 unlocked, and no radio behind it ----------

@@ -5,6 +5,7 @@ import {
   requestBand, openBand, sync, encode, field, hex, tree, parseBasic, parseWear, parseWorkout,
   BAND_NAME_PREFIXES, CMD_NAMES, cmd, LIVE_START, LIVE_STOP, WEAR_QUERY, PROBES,
 } from './noise.js';
+import { pullLog } from './bandlog.js';
 
 const CAPTURE_MAX = 20000; // in-memory ring; export before it rolls over
 const POLL_MS = 10000; // live re-poll / keep-alive cadence
@@ -191,6 +192,7 @@ export function createLink({ log, onStatus, onLive, onMessage, onWear, onStep, o
   return {
     connect, connectSaved, disconnect, setLive, probe, buzz,
     sync: (progress) => exclusive((b) => sync(b, progress)),
+    pullLog: (onBytes) => exclusive((b) => pullLog(b, onBytes)),
     capture,
     get connected() { return !!band; },
     get live() { return liveOn; },

@@ -20,7 +20,7 @@ test('transport refuses every command that can erase or change the band', async 
   const writes = [];
   const band = new Band({ [WRITE]: { writeValue: async (b) => writes.push(hex(b)) } });
   // unbind, restart, shutdown, clock, profile, confirms, delete-synced-data, OTA, workout control, factory
-  for (const id of [17, 18, 23, 24, 26, 28, 48, 49, 68, 69, 115, 116, 120, 121, 123, 144, 355, 4098, 4109, 4353]) {
+  for (const id of [17, 18, 23, 24, 26, 28, 48, 49, 68, 69, 115, 116, 120, 121, 123, 144, 355, 4098, 4108, 4353]) {
     await assert.rejects(band.send(encode([[1, id]])), /blocked/, `command ${id} must be blocked`);
   }
   await assert.rejects(band.send(Uint8Array.of()), /blocked/);

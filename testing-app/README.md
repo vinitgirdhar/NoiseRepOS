@@ -7,9 +7,9 @@ The one page behind [noiserep-os.vercel.app](https://noiserep-os.vercel.app): la
    - **Health:** one day drawn as stitches of heart rate with a clasp to slide through it, then steps, sleep stages, oxygen, HRV, stress, body battery, skin temperature, breathing and workouts. A labelled sample day shows until the first sync. **Export JSON** and **Clear saved data** are at the end.
    - **Band:** battery, model, connection steps, settings and the firmware check.
    - **Raw:** protocol summary, decoded records, live packets, and the raw capture download.
-3. **SDK (`#sdk`)** — install commands and sample code. The old `/sdk/` address redirects here.
+3. **SDK (`#sdk`)** — install commands and sample code. The old `/sdk/` address redirects here. **Download band log** below it saves one text file: alarm events, settings, the band's own log, every Bluetooth message and all synced days.
 
-**Safety:** `Band.sendNow` in `noise.js` refuses every command outside its allowlist: reads, plus buzz (233). The app cannot send delete (123), confirm (115, 121) or set-clock (48).
+**Safety:** `Band.sendNow` in `noise.js` refuses every command outside its allowlist: reads, buzz (233) and the band log request (4109). The app cannot send delete (123), confirm (115, 121) or set-clock (48).
 
 > **Looking to integrate into your own native app (iOS / Android / React Native / Python)?**  
 > Start at the root **[Integration Guide (`../README.md`)](../README.md)** and **[Developer Kit (`../developer/`)](../developer/README.md)**.

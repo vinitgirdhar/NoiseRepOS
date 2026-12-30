@@ -58,7 +58,7 @@ export function renderProtocolSummary({ connected, deviceName, live, frameCount 
       <div><small>Characteristics</small><code>6f01 Notify/ACK · 6f02 Cmd/ACK · 6f03 Sport</code></div>
       <div><small>Framing</small><code>[00 00 00 00 n] ↔ [00 00 01 01/00] · ≤242 B</code></div>
       <div><small>Link</small><code>${esc(deviceName || 'Unpaired')} · Cleartext (No PIN) · ${live ? '164 Live ON' : '420 10s Poll'}</code></div>
-      <div><small>Safety</small><code>Allowlist: reads, plus buzz 233 (115, 121, 123 blocked)</code></div>
+      <div><small>Safety</small><code>Allowlist: reads, band log 4109, buzz 233 (115, 121, 123 blocked)</code></div>
     </div>
   </section>`;
 }

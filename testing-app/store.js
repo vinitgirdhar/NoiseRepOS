@@ -1,6 +1,6 @@
 // Local persistence and pure record helpers for synced Noise REP & Luna Band data.
 export const KEY = 'noiserep-history-v1';
-export const EMPTY = { records: {}, files: {}, beats: {}, index: [], sportIds: [], device: null, lastSync: null, probes: null };
+export const EMPTY = { records: {}, files: {}, beats: {}, index: [], sportIds: [], device: null, lastSync: null, probes: null, bandLog: '' };
 
 // IndexedDB, because localStorage caps near 5 MB and one day of heartbeats is ~300 KB.
 async function kv(mode, run) {
