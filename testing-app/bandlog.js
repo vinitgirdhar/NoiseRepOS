@@ -1,23 +1,20 @@
 // The band's own log: ask for it (4109), keep every line, and write one text file with everything the band gave.
-import { assembleFiles, cmd, CMD_NAMES, decodePayload, decodeProbeEntry } from './noise.js';
+import { assembleFiles, cmd, collectFiles, CMD_NAMES, decodePayload, decodeProbeEntry } from './noise.js';
 
 const isLog = (name) => /\.txt$/i.test(name) && !/rri/i.test(name); // heartbeat files are also called .txt
 
 /** The band answers with the lines written since the last request, whoever asked. Each line comes once, so keep the result. */
 export async function pullLog(band, onBytes = () => {}, quietMs = 12000, capMs = 120000) {
-  const chunks = [], deadline = Date.now() + capMs;
-  let quiet = quietMs;
+  const chunks = [];
   await band.send(cmd.bandLog());
-  while (Date.now() < deadline) {
-    const msg = await band.recv(Math.min(quiet, deadline - Date.now())).catch(() => null);
-    if (!msg) break;
+  await collectFiles(band, (msg) => {
     let file = null;
     try { file = decodePayload(msg); } catch { /* not a file; the raw bytes stay in the capture */ }
-    if (file?.kind !== 'file' || !isLog(file.name)) continue;
+    if (file?.kind !== 'file' || !isLog(file.name)) return null;
     chunks.push(file);
-    quiet = file.flag === 2 ? Math.min(3000, quietMs) : quietMs; // 2 = last chunk: only wait to see if another file follows
     onBytes(chunks.reduce((n, c) => n + c.bytes.length, 0));
-  }
+    return file;
+  }, quietMs, capMs);
   return assembleFiles(chunks).map((f) => new TextDecoder().decode(f.bytes)).join('');
 }
 

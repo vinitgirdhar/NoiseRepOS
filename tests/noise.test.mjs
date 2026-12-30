@@ -159,7 +159,7 @@ test('files phase ends at the cap even if the band never stops sending', async (
   const t0 = Date.now();
   const out = await sync(band, () => {}, 50, 300);
   assert.ok(Date.now() - t0 < 8000); // 6 s waiting on the 117 reply + 0.3 s cap, not forever
-  assert.ok(out.files[0].chunks > 5);
+  assert.equal(out.files[0].chunks, 1); // the same first chunk over and over is one file starting again, not many chunks
 });
 
 test('a write that never settles times out instead of blocking the queue', async () => {

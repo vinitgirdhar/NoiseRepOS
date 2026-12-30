@@ -82,8 +82,8 @@ export function merge(history, res, logText = '') {
   const beats = { ...history.beats };
   const files = { ...history.files };
   for (const f of res.files) {
-    if (files[f.name]?.complete && !f.complete) continue; // a partial re-send has shifted beat times
-    if (f.rri) for (const [t, v] of f.rri.beats) beats[t / 1000] = v;
+    if (files[f.name]?.complete && !f.complete) continue;
+    if (f.rri && f.complete) for (const [t, v] of f.rri.beats) beats[t / 1000] = v; // times count back from the end of a whole file
     files[f.name] = {
       name: f.name, size: f.size, chunks: f.chunks, complete: f.complete,
       beats: f.rri ? f.rri.beats.length : null, start: f.rri?.start, end: f.rri?.end, hex: f.hex,

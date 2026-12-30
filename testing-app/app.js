@@ -172,12 +172,17 @@ const runSync = () => busy(async () => {
   state.step = 'syncing';
   status('Syncing. Keep this page open and the band close.');
   try {
-    const res = await link.sync((s, info) => { status(`Syncing: ${s}`); renderProgress($('progress'), info); });
+    let saved = false; // health data is on disk before the slow heartbeat file starts
+    const res = await link.sync((s, info) => {
+      status(saved && info.stage === 'files' ? `Your health data is saved. Now the heartbeat file: ${Math.round(info.bytes / 1024)} KB` : `Syncing: ${s}`);
+      renderProgress($('progress'), info);
+    }, async (part) => { saved = await persist((h) => merge(h, part)); renderAll(); });
     const beats = res.files.reduce((n, f) => n + (f.rri?.beats.length ?? 0), 0);
     const logText = $('log').textContent;
     const clean = (await persist((h) => merge(h, res, logText))) && res.clock?.ok !== false;
     if (!pending.length) {
       if (res.clock && !res.clock.ok) status(`Band clock looks wrong: its newest day is ${res.clock.day}, so the band was probably reset. This app never sets the clock. Press Disconnect, open NoiseFit once to set the time, then sync again. Days already saved here are kept.`, 'error');
+      else if (res.files.some((f) => f.rri && !f.complete)) status(`Synced ${res.records.length} records. The heartbeat file stopped part-way, so it was left out. Your other data is saved.`, 'ok');
       else status(`Synced ${res.records.length} records, ${res.files.length} files, ${beats} heartbeat intervals.`, 'ok');
     }
     for (const u of res.unknown) log(`undecoded ${u.label}: ${u.error} ${u.hex}`);

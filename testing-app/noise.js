@@ -307,6 +307,7 @@ export function decodeRri(name, bytes) {
 // ---------- chunked transport over Web Bluetooth ----------
 const ACK_START = Uint8Array.of(0, 0, 1, 1);
 const ACK_END = Uint8Array.of(0, 0, 1, 0);
+const RESEND_TRIES = 5;
 const timeout = (ms, what) => new Promise((_, rej) => setTimeout(() => rej(new Error(`timeout: ${what}`)), ms));
 
 export class Band {
@@ -319,6 +320,8 @@ export class Band {
     this.waiters = [];
     this.ack = null;
     this.writeMs = 6000;
+    this.resendMs = 1500; // silence inside a message before a lost packet is asked for again
+    this.lastPart = 0; // when a packet of a long message last came in
     this.sendQ = Promise.resolve(); // one command at a time (timer + buttons share the link)
     this.listen = null; // idle handler for unsolicited messages (live reports, workout pushes)
     this.onFrame = null; // capture hook: (dir, bytes)
@@ -341,7 +344,9 @@ export class Band {
     const idx = data[0] | (data[1] << 8);
     if (idx === 0) {
       if (data[2] === 0) { // band starts a transfer
+        clearTimeout(this.streams[uuid]?.timer);
         this.streams[uuid] = { n: data.length >= 6 ? data[4] | (data[5] << 8) : 0, parts: {} };
+        this.watchLoss(uuid, this.streams[uuid]);
         this.write(uuid, ACK_START).catch((e) => this.log(`ack error ${e}`));
       } else if (data[2] === 1 && data.length >= 4 && this.ack) this.ack(data[3]); // 1 start, 0 end, 2 NACK
       return;
@@ -349,7 +354,10 @@ export class Band {
     const s = this.streams[uuid];
     if (!s) return;
     s.parts[idx] = data.slice(2);
+    if (s.n > 1) this.lastPart = Date.now();
+    this.watchLoss(uuid, s);
     if (s.n && Object.keys(s.parts).length >= s.n) {
+      clearTimeout(s.timer);
       delete this.streams[uuid];
       const keys = Object.keys(s.parts).map(Number).sort((a, b) => a - b);
       const full = new Uint8Array(keys.reduce((n, k) => n + s.parts[k].length, 0));
@@ -362,6 +370,19 @@ export class Band {
       else if (this.listen) this.listen(full);
       else this.msgs.push(full);
     }
+  }
+
+  /** The band waits for ever when one packet of a message is lost, so ask for it again (00 00 01 05 + packet number). */
+  watchLoss(uuid, s, tries = 0) {
+    clearTimeout(s.timer);
+    if (!s.n || tries >= RESEND_TRIES) return;
+    s.timer = setTimeout(() => {
+      let seq = 1;
+      while (s.parts[seq]) seq++;
+      this.log(`packet ${seq} of ${s.n} missing, asking again`);
+      this.write(uuid, Uint8Array.of(0, 0, 1, 5, seq & 0xff, seq >> 8)).catch((e) => this.log(`resend error ${e}`));
+      this.watchLoss(uuid, s, tries + 1);
+    }, this.resendMs);
   }
 
   send(payload, size = 242, ms = 6000) {
@@ -399,22 +420,45 @@ export class Band {
   }
 }
 
+/** Read pushed messages until file data goes quiet. `take(message)` returns the file chunk it held, if any.
+ *  Only file data keeps this waiting: live readings, or NoiseFit on the same link, must not. Returns true at the hard cap. */
+export async function collectFiles(band, take, quietMs, capMs) {
+  const cap = Date.now() + capMs;
+  let last = Date.now(), quiet = quietMs;
+  for (;;) {
+    const end = Math.min(cap, Math.max(last, band.lastPart ?? 0) + quiet);
+    if (Date.now() >= end) return Date.now() >= cap;
+    const msg = await band.recv(end - Date.now()).catch(() => null);
+    if (!msg) {
+      if ((band.lastPart ?? 0) + quiet > Date.now()) continue; // a slow chunk is still coming in
+      return Date.now() >= cap;
+    }
+    const chunk = take(msg);
+    if (!chunk) continue;
+    last = Date.now();
+    quiet = chunk.flag === 2 ? Math.min(FILE_GAP_MS, quietMs) : quietMs; // 2 = last chunk: only wait to see if another file follows
+  }
+}
+const FILE_GAP_MS = 5000;
+
 // ---------- sync choreography (read-only) ----------
 /** progress(text, info): info = { stage: 'device'|'index'|'records'|'controls'|'files'|'done',
- *  done, total (records phase), metric, chunks, bytes, startedAt, filesCapMs } for a progress view. */
-export async function sync(band, onProgress = () => {}, fileWaitMs = 12000, filesCapMs = 180000) {
+ *  done, total (records phase), metric, chunks, bytes, startedAt, filesCapMs } for a progress view.
+ *  onRecords(out): everything except the files, which are slow, so the caller can save the health data first. */
+export async function sync(band, onProgress = () => {}, fileWaitMs = 12000, filesCapMs = 180000, onRecords = null) {
   const startedAt = Date.now();
   let step = { done: 0, total: 0 };
   const progress = (text, info = {}) => onProgress(text, { startedAt, filesCapMs, ...step, ...info });
   // other: raw replies with no decoder yet (workout list 117, controls, unknown types)
   const out = { device: null, clock: null, index: [], records: [], files: [], sportIds: [], other: [], unknown: [] };
-  const chunks = [];
+  let chunks = [];
   const take = (d, reply, label) => {
     if (d.kind === 'device') out.device = d;
     else if (d.kind === 'index') out.index = d.records;
     else if (d.kind === 'fitness') out.records.push(d);
     else if (d.kind === 'sport_ids') out.sportIds = d.entries;
     else if (d.kind === 'file') {
+      if (d.flag === 0) chunks = chunks.filter((c) => c.name !== d.name); // the band started this file over
       chunks.push({ name: d.name, flag: d.flag, bytes: d.bytes });
       const bytes = chunks.reduce((n, c) => n + c.bytes.length, 0);
       progress(`files: ${chunks.length} chunks (${(bytes / 1024).toFixed(0)} KB)`, { stage: 'files', chunks: chunks.length, bytes, file: d.name });
@@ -456,20 +500,18 @@ export async function sync(band, onProgress = () => {}, fileWaitMs = 12000, file
     await ask(cmd.series(113, r.date, r.metric), `series-${r.metric}`);
   }
   step = { done: recs.length, total: recs.length };
+  await onRecords?.(out);
   progress('workout list / files', { stage: 'controls' });
   // 117 alone triggers the file push. Never add 123 here: the vendor app sends it to make the
   // band delete its synced data.
   await ask(cmd.ctl117(), 'ctl117');
-  // Band pushes 4097 file chunks after 117. Stop after 12 s of silence or a hard cap,
-  // so a band that keeps re-sending (missed ack) cannot hang the sync.
-  const filesDeadline = Date.now() + filesCapMs;
-  while (Date.now() < filesDeadline) {
-    try {
-      const p = await band.recv(Math.min(fileWaitMs, filesDeadline - Date.now()));
-      try { take(decodePayload(p), p, 'push'); } catch (e) { out.unknown.push({ label: 'push', error: String(e), hex: hex(p) }); }
-    } catch { break; }
-  }
-  if (Date.now() >= filesDeadline) band.log(`files: stopped at ${filesCapMs / 1000}s cap with ${chunks.length} chunks; band may be re-sending`);
+  // Band pushes 4097 file chunks after 117. The hard cap ends it even if the band re-sends for ever.
+  const capped = await collectFiles(band, (p) => {
+    let d = null;
+    try { d = decodePayload(p); take(d, p, 'push'); } catch (e) { out.unknown.push({ label: 'push', error: String(e), hex: hex(p) }); }
+    return d?.kind === 'file' ? d : null;
+  }, fileWaitMs, filesCapMs);
+  if (capped) band.log(`files: stopped at ${filesCapMs / 1000}s cap with ${chunks.length} chunks; band may be re-sending`);
   if (!out.device) await ask(cmd.deviceInfo(), 'device-retry');
   out.clock = bandClock(out.index);
   out.files = assembleFiles(chunks).map((f) => {

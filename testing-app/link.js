@@ -191,7 +191,7 @@ export function createLink({ log, onStatus, onLive, onMessage, onWear, onStep, o
 
   return {
     connect, connectSaved, disconnect, setLive, probe, buzz,
-    sync: (progress) => exclusive((b) => sync(b, progress)),
+    sync: (progress, onRecords) => exclusive((b) => sync(b, progress, undefined, undefined, onRecords)),
     pullLog: (onBytes) => exclusive((b) => pullLog(b, onBytes)),
     capture,
     get connected() { return !!band; },

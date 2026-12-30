@@ -72,7 +72,7 @@ function body(stage) {
     return '<div class="pv-card"><div class="pv-track pv-indet"><div class="pv-fill"></div></div>'
       + '<div class="pv-row"><span data-pv="chunks"></span></div>'
       + '<div class="pv-row pv-sub"><span data-pv="file"></span></div>'
-      + '<div class="pv-row pv-sub"><span>Cap in <b data-pv="cap"></b></span>'
+      + '<div class="pv-row pv-sub"><span>Stops by itself in <b data-pv="cap"></b></span>'
       + '<span class="pv-hint">usually ~13–25 chunks</span></div></div>';
   }
   if (stage === 'done') {
