@@ -132,7 +132,7 @@ All commands write to `16186f02` and receive replies on `16186f01` unless noted.
 | `753/756/763` | Alert monitors (SpO2/HRV/HR) | `f15.f50` / `f15.f51` / `f15.f53` | Band health alerts |
 | `98` | `PHONE_SPORT_DATA` *(optional outdoor GPS)* | `f8.f4` (`SEPhoneSportData`) | Phone → Band GPS feed; band replies `08 62 a0 06 00` (`error_code = 0`) `[LOG-OBSERVED]` |
 | `99 / 363` | `WEAR_SPORT_DATA` / `RING_WEAR_SPORT_DATA` | `f8.f5` (`SEWearSportData`) | Pushed every **~2 s** on `6f01` while workout active (`355`) `[LOG-OBSERVED]` |
-| `4109` | `PHONE_REQUEST_FILE_INFO_UPDATE` | `08 8d 20` | Requests named file (`4097` response) |
+| `4109` | `PHONE_REQUEST_FILE_INFO_UPDATE` | `08 8d 20` | Requests the band's own log. Reply: `4097` chunks named `Luna_YYYY-M-D_V144.txt`, plain text, holding the lines written since the last request. Each line is sent once, to whoever asks first. NoiseFit asks about every 16 minutes; one request returned 27 KB after a 4 to 10 hour gap `[LOG-OBSERVED]` |
 
 ### 3.4 Multi-Workout Live Tracking Protocol (`355` / `356` / `363` / `117`–`121` / `6f03`) `[LOG-OBSERVED]`
 
@@ -155,6 +155,23 @@ Verified byte-for-byte against official NoiseFit `V2.4.9` BLE captures (`tests/f
      - `f1` `heart_rate` (`bpm`), `f2` `calories` (`kcal`), `f3` `steps`, `f4` `distance` (`m`), `f5` `sport_timestamp` (epoch s), `f6` `sport_level` (`0=INACTIVE..3=HIGH`), `f7..f11` `hr_zone_1..hr_zone_5` (zone seconds; on R1 `1.4.4`, Warm-Up seconds populate `f11` and Fat-Burning seconds populate `f10`).
 3. **Workout Status Query (`356` `GET_RING_SPORT_STATUS`, read-only):**
    - Request: `08 e4 02`. Reply decodes the exact same `f8.f10` `SERingSportStatusData` struct without changing workout state `[HW-VERIFIED]`.
+
+### 3.5 Alarms (`220` / `221`)
+
+Read from 31 days of band log (fw `1.4.4`, 14 alarms) `[FW-LOG]`:
+
+- **The band keeps the alarm itself.** After a restart it logs `Alarm manager initialized, max count: 5, current count: 1` before the phone sends any alarm.
+- **It fires from the band's own clock**, in the first second of the set minute. No phone command came within 3 minutes before any of the 14. The phone was linked each time, so ringing with the phone away is expected but not tested.
+- **It buzzes for about 33 seconds, then stops** (7 of 14, logged as `stopping:1`). 5 stopped early, after 7 to 30 seconds (`stopping:0`). 2 have no end line. Nothing rang twice, so there is no snooze.
+- **Double-tap is unreliable on `1.4.4`.** The band never logs the tap by name, only `led_overlay_start` (its light coming on). The light came on during 7 alarms: 4 stopped early, 2 buzzed to the end, 1 has no end line.
+- **Repeat days are bits, bit 0 = Monday.** `0x1f` rang Monday to Friday, `0x3f` rang Monday to Saturday.
+
+| ID | Name | Field path |
+|---:|---|---|
+| `220` | `GET_CLOCK_LIST` | `f15->f5`: repeated `f1` alarm, `f2` = max alarms |
+| `221` | `SET_CLOCK_LIST` | `f15->f5`, the whole list each time. Sent by NoiseFit `[FW-LOG]`, bytes not captured yet, so untested from this SDK |
+
+Alarm: `f1` id, `f2` = `{f1: {f1 hour, f2 minute}, f2 repeat days, f3 on, f4 name, f5 label}`. Vibration strength is the band-wide setting (`232` / `233`).
 
 ---
 
