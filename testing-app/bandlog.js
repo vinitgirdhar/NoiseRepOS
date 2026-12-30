@@ -21,7 +21,7 @@ export async function pullLog(band, onBytes = () => {}, quietMs = 12000, capMs =
 // ponytail: kept whole, about 100 KB a day; trim the oldest lines if a year of it ever feels slow.
 export const addLog = (history, text) => ({ ...history, bandLog: (history.bandLog ?? '') + text });
 
-const part = (title, lines) => `===== ${title} =====\n${lines.length ? lines.join('\n') : 'Nothing read yet.'}`;
+const part = (title, lines, none = 'Nothing read yet.') => `===== ${title} =====\n${lines.length ? lines.join('\n') : none}`;
 
 /** One readable text file. The last part is JSON, so a program can read the synced data back. */
 export function buildLogFile({ history, frames = [], deviceName = null, missing = [], now = new Date() }) {
@@ -34,7 +34,7 @@ export function buildLogFile({ history, frames = [], deviceName = null, missing 
       ...(missing.length ? [`Could not read this time: ${missing.join(', ')}`] : []),
       'Parts: alarm events, settings, band log, Bluetooth messages, synced data.',
       'This file holds health data and your band\'s serial number. Check it before you share it.'].join('\n'),
-    part('ALARM EVENTS', lines.filter((l) => /alarm/i.test(l))),
+    part('ALARM EVENTS', lines.filter((l) => /alarm/i.test(l)), lines.length ? 'No alarm in the lines below.' : undefined),
     part('SETTINGS', (history.probes?.results ?? []).map((p) => `${p.id} ${p.name}: ${decodeProbeEntry(p).summary} | ${p.replies.map((r) => r.hex ?? r.error).join(' / ')}`)),
     part('BAND LOG', lines),
     part('BLUETOOTH MESSAGES', frames.map((f) => `${new Date(f.t).toISOString()} ${f.dir} ${CMD_NAMES[f.type] ?? f.type} ${f.hex}`)),

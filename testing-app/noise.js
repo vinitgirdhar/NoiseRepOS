@@ -84,8 +84,8 @@ export function parse(buf) {
 
 const isBytes = (v) => v instanceof Uint8Array;
 export const field = (buf, f, dflt) => parse(buf).find((x) => x.f === f)?.v ?? dflt;
-const fieldAll = (buf, f) => parse(buf).filter((x) => x.f === f).map((x) => x.v);
-function sub(buf, ...path) {
+export const fieldAll = (buf, f) => parse(buf).filter((x) => x.f === f).map((x) => x.v);
+export function sub(buf, ...path) {
   let cur = buf;
   for (const f of path) {
     if (!isBytes(cur)) return null;
@@ -308,6 +308,7 @@ export function decodeRri(name, bytes) {
 const ACK_START = Uint8Array.of(0, 0, 1, 1);
 const ACK_END = Uint8Array.of(0, 0, 1, 0);
 const RESEND_TRIES = 5;
+const OTHER_APP = new Set([0x73, 0x79, 0x7b]); // replies to 115 / 121 / 123, which this page can never send
 const timeout = (ms, what) => new Promise((_, rej) => setTimeout(() => rej(new Error(`timeout: ${what}`)), ms));
 
 export class Band {
@@ -322,6 +323,10 @@ export class Band {
     this.writeMs = 6000;
     this.resendMs = 1500; // silence inside a message before a lost packet is asked for again
     this.lastPart = 0; // when a packet of a long message last came in
+    this.newest = {}; // uuid -> the message that started last
+    this.shared = false; // another app (NoiseFit) is on the same link
+    this.skips = 0; // long messages the band dropped
+    this.politeMs = 400;
     this.sendQ = Promise.resolve(); // one command at a time (timer + buttons share the link)
     this.listen = null; // idle handler for unsolicited messages (live reports, workout pushes)
     this.onFrame = null; // capture hook: (dir, bytes)
@@ -344,10 +349,12 @@ export class Band {
     const idx = data[0] | (data[1] << 8);
     if (idx === 0) {
       if (data[2] === 0) { // band starts a transfer
-        clearTimeout(this.streams[uuid]?.timer);
-        this.streams[uuid] = { n: data.length >= 6 ? data[4] | (data[5] << 8) : 0, parts: {} };
-        this.watchLoss(uuid, this.streams[uuid]);
-        this.write(uuid, ACK_START).catch((e) => this.log(`ack error ${e}`));
+        const old = this.streams[uuid], s = { n: data.length >= 6 ? data[4] | (data[5] << 8) : 0, parts: {} };
+        clearTimeout(old?.timer);
+        if (old && !Object.keys(old.parts).length) { this.shared = true; if (old.n > 1) this.skips++; }
+        this.streams[uuid] = this.newest[uuid] = s;
+        this.watchLoss(uuid, s);
+        this.answer(uuid, ACK_START, () => this.newest[uuid] === s && !Object.keys(s.parts).length);
       } else if (data[2] === 1 && data.length >= 4 && this.ack) this.ack(data[3]); // 1 start, 0 end, 2 NACK
       return;
     }
@@ -363,13 +370,21 @@ export class Band {
       const full = new Uint8Array(keys.reduce((n, k) => n + s.parts[k].length, 0));
       let o = 0;
       for (const k of keys) { full.set(s.parts[k], o); o += s.parts[k].length; }
-      this.write(uuid, ACK_END).catch((e) => this.log(`ack error ${e}`));
+      if (full[0] === 8 && OTHER_APP.has(full[1])) this.shared = true;
+      this.answer(uuid, ACK_END, () => this.newest[uuid] === s);
       this.onFrame?.('rx', full);
       const w = this.waiters.shift();
       if (w) w(full);
       else if (this.listen) this.listen(full);
       else this.msgs.push(full);
     }
+  }
+
+  /** The band counts every "done" it hears: with two apps answering, the second one drops its next message.
+   *  So once another app is seen, answer only what that app left unanswered. */
+  answer(uuid, bytes, needed) {
+    const go = () => this.write(uuid, bytes).catch((e) => this.log(`ack error ${e}`));
+    if (this.shared) setTimeout(() => needed() && go(), this.politeMs); else go();
   }
 
   /** The band waits for ever when one packet of a message is lost, so ask for it again (00 00 01 05 + packet number). */
@@ -502,22 +517,35 @@ export async function sync(band, onProgress = () => {}, fileWaitMs = 12000, file
   step = { done: recs.length, total: recs.length };
   await onRecords?.(out);
   progress('workout list / files', { stage: 'controls' });
-  // 117 alone triggers the file push. Never add 123 here: the vendor app sends it to make the
-  // band delete its synced data.
-  await ask(cmd.ctl117(), 'ctl117');
-  // Band pushes 4097 file chunks after 117. The hard cap ends it even if the band re-sends for ever.
-  const capped = await collectFiles(band, (p) => {
-    let d = null;
-    try { d = decodePayload(p); take(d, p, 'push'); } catch (e) { out.unknown.push({ label: 'push', error: String(e), hex: hex(p) }); }
-    return d?.kind === 'file' ? d : null;
-  }, fileWaitMs, filesCapMs);
-  if (capped) band.log(`files: stopped at ${filesCapMs / 1000}s cap with ${chunks.length} chunks; band may be re-sending`);
+  const filesEnd = Date.now() + filesCapMs; // ends it even if the band re-sends for ever
+  /** 117 alone makes the band push its files (4097). Never add 123: it makes the band delete synced data.
+   *  Returns true when the band dropped a chunk on the way. */
+  const pullFiles = async () => {
+    const skips = band.skips ?? 0;
+    await ask(cmd.ctl117(), 'ctl117');
+    const capped = await collectFiles(band, (p) => {
+      let d = null;
+      try { d = decodePayload(p); take(d, p, 'push'); } catch (e) { out.unknown.push({ label: 'push', error: String(e), hex: hex(p) }); }
+      return d?.kind === 'file' ? d : null;
+    }, fileWaitMs, filesEnd - Date.now());
+    if (capped) band.log(`files: stopped at ${filesCapMs / 1000}s cap with ${chunks.length} chunks; band may be re-sending`);
+    return (band.skips ?? 0) > skips;
+  };
+  let lost = await pullFiles();
+  if (band.shared && Date.now() < filesEnd && (lost || assembleFiles(chunks).some((f) => !f.complete))) {
+    band.log('files: chunks went missing with another app on the band, asking once more');
+    const half = chunks;
+    chunks = [];
+    lost = await pullFiles();
+    if (!chunks.length) { chunks = half; lost = true; }
+  }
+  out.shared = !!band.shared;
   if (!out.device) await ask(cmd.deviceInfo(), 'device-retry');
   out.clock = bandClock(out.index);
   out.files = assembleFiles(chunks).map((f) => {
     const rri = /rri/i.test(f.name) ? decodeRri(f.name, f.bytes) : null;
     // Unknown file kinds keep their full bytes for later decoding.
-    return { name: f.name, size: f.bytes.length, chunks: f.chunks, complete: f.complete, rri, hex: rri ? undefined : hex(f.bytes) };
+    return { name: f.name, size: f.bytes.length, chunks: f.chunks, complete: f.complete && !lost, rri, hex: rri ? undefined : hex(f.bytes) };
   });
   progress('done', { stage: 'done', records: out.records.length, chunks: chunks.length,
     bytes: chunks.reduce((n, c) => n + c.bytes.length, 0), beats: out.files.reduce((n, f) => n + (f.rri?.beats.length ?? 0), 0) });
@@ -640,99 +668,7 @@ export function parseSportStatus(p) {
   };
 }
 
-const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']; // alarm repeat bits, bit 0 first
-/** Decode one read-only probe entry into { supported, summary } from raw reply tree/bytes. */
-export function decodeProbeEntry(probe) {
-  const r = probe?.replies?.[0];
-  if (!r) return { supported: false, reason: 'timeout / no reply', summary: 'no reply' };
-  if (r.error) return { supported: false, reason: r.error, summary: r.error };
-  const flat = JSON.stringify(r.tree || '');
-  if (flat.includes('[100,1]')) return { supported: false, reason: 'NOT_SUPPORT', summary: 'NOT_SUPPORT (err 1)' };
-  if (flat.includes('[100,')) return { supported: false, reason: 'error_code', summary: `status ${flat}` };
-
-  const rawBytes = typeof r.hex === 'string' && r.hex.trim()
-    ? Uint8Array.from(r.hex.trim().split(/\s+/).map((x) => parseInt(x, 16)))
-    : null;
-  const id = probe.id;
-  if (rawBytes) {
-    if (id === 33) {
-      const b = sub(rawBytes, 4, 2);
-      if (b) return { supported: true, summary: `${field(b, 1, '–')}% (charge=${field(b, 2, 0)})` };
-    }
-    if (id === 34) {
-      const d = sub(rawBytes, 4);
-      if (d) return { supported: true, summary: `reason=${field(d, 8, flat)}`, raw: flat };
-    }
-    if (id === 232) {
-      const m = sub(rawBytes, 15);
-      const lvl = m ? field(m, 9) : null;
-      if (lvl != null) return { supported: true, summary: lvl === 3 ? 'Off' : `Level ${lvl + 1} (enum ${lvl})` };
-    }
-    if (id === 727) {
-      const m = sub(rawBytes, 15);
-      const dur = m ? field(m, 37) : null;
-      if (dur != null) return { supported: true, summary: `duration=${dur} ms/units` };
-    }
-    if (id === 247) {
-      const s = sub(rawBytes, 15, 14);
-      if (s) {
-        return {
-          supported: true,
-          summary: `double-tap=${field(s, 4, 0) ? 'ON' : 'OFF'} · brightness=${field(s, 1, '–')} · screen=${field(s, 3, '–')}s · aod=${field(s, 2, 0) ? 'ON' : 'OFF'}`,
-          doubleTap: !!field(s, 4, 0),
-        };
-      }
-    }
-    if (id === 220) {
-      const list = sub(rawBytes, 15, 5);
-      const items = list ? fieldAll(list, 1) : [];
-      const maxC = list ? field(list, 2) : null;
-      const desc = items.map((it) => {
-        const d = sub(it, 2);
-        const tm = d ? sub(d, 1) : null;
-        return tm ? `${String(field(tm, 1, 0)).padStart(2, '0')}:${String(field(tm, 2, 0)).padStart(2, '0')} (${field(d, 3, 0) ? 'ON' : 'OFF'})${WEEK.filter((_, i) => (field(d, 2, 0) >> i) & 1).map((day) => ` ${day}`).join('')}` : 'alarm';
-      }).join(', ');
-      return { supported: true, count: items.length, max: maxC ?? null, summary: `${items.length} alarm(s)${maxC != null ? ` / max ${maxC}` : ''}${desc ? `: ${desc}` : ''}` };
-    }
-    if (id === 208) {
-      const w = sub(rawBytes, 15, 1);
-      if (w) return { supported: true, summary: `mode=${field(w, 1, 0)} · sensitivity=${field(w, 4, '–')}` };
-    }
-    if (id === 356) {
-      const st = parseSportStatus(rawBytes);
-      if (st) return { supported: true, summary: `active=${st.is_sport_ing ? 'yes' : 'no'} · unsynced=${st.is_sport_no_sync ? 'yes' : 'no'} · dur=${st.duration_s}s` };
-    }
-    if (id === 752) {
-      const sp = sub(rawBytes, 15, 50);
-      if (sp) return { supported: true, summary: `mode=${field(sp, 1, 0) === 0 ? 'AUTO' : 'OFF'} · warn=${field(sp, 3, 0) ? 'ON' : 'OFF'} · thresh=${field(sp, 4, '–')}%` };
-    }
-    if (id === 72) {
-      const sl = sub(rawBytes, 6, 7);
-      if (sl) return { supported: true, summary: `all-day=${field(sl, 1, 0) ? 'ON' : 'OFF'}` };
-    }
-    if (id === 320) {
-      const aw = sub(rawBytes, 6, 8);
-      if (aw) return { supported: true, summary: `auto-sport=${field(aw, 1, 0) ? 'ON' : 'OFF'} · after=${field(aw, 2, '–')}s` };
-    }
-    if (id === 774) {
-      const ad = sub(rawBytes, 15, 60);
-      if (ad) return { supported: true, summary: `auto-detect=${field(ad, 1, 0) ? 'ON' : 'OFF'} · ratio=${field(ad, 4, '–')} · start=${field(ad, 2, '–')}m` };
-    }
-    if (id === 780) {
-      const sc = sub(rawBytes, 15, 64);
-      if (sc) return { supported: true, summary: `auto=${field(sc, 1, 0) ? 'ON' : 'OFF'} · minNap=${field(sc, 4, '–')}m · maxGap=${field(sc, 5, '–')}m` };
-    }
-    if (id === 779) {
-      const ss = sub(rawBytes, 15, 63);
-      if (ss) return { supported: true, summary: `sleeping=${field(ss, 1, 0) ? 'yes' : 'no'}` };
-    }
-    if (id === 420) {
-      const worn = parseWear(rawBytes);
-      if (worn !== null) return { supported: true, summary: worn ? 'worn' : 'off wrist / charging' };
-    }
-  }
-  return { supported: true, summary: flat ? flat.slice(0, 72) : 'ok' };
-}
+export { decodeProbeEntry } from './settings.js';
 
 const int = (b, f) => { const v = field(b, f); return typeof v === 'number' ? v : null; };
 /** 420 GET_RING_WEAR_STATUS -> boolean (true = worn, false = off wrist / charging). */

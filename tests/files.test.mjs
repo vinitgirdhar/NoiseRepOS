@@ -1,4 +1,4 @@
-// The beat files step once hung for minutes at 13 chunks: a lost packet stalled the file, and unrelated messages kept the wait alive.
+// The beat files step once hung for minutes at 13 chunks: the file stopped part-way (see shared.test.mjs) and unrelated messages kept the wait alive.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Band, encode, field, hex, READ, sync } from '../testing-app/noise.js';

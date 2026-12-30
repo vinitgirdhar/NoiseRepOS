@@ -182,7 +182,7 @@ const runSync = () => busy(async () => {
     const clean = (await persist((h) => merge(h, res, logText))) && res.clock?.ok !== false;
     if (!pending.length) {
       if (res.clock && !res.clock.ok) status(`Band clock looks wrong: its newest day is ${res.clock.day}, so the band was probably reset. This app never sets the clock. Press Disconnect, open NoiseFit once to set the time, then sync again. Days already saved here are kept.`, 'error');
-      else if (res.files.some((f) => f.rri && !f.complete)) status(`Synced ${res.records.length} records. The heartbeat file stopped part-way, so it was left out. Your other data is saved.`, 'ok');
+      else if (res.files.some((f) => f.rri && !f.complete)) status(`Synced ${res.records.length} records. The heartbeat file lost pieces, so it was left out. Your other data is saved.${res.shared ? ' Another app (NoiseFit or similar) is using the band too: close it fully, then sync again.' : ''}`, 'ok');
       else status(`Synced ${res.records.length} records, ${res.files.length} files, ${beats} heartbeat intervals.`, 'ok');
     }
     for (const u of res.unknown) log(`undecoded ${u.label}: ${u.error} ${u.hex}`);
