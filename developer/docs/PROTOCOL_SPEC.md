@@ -249,8 +249,9 @@ After sending `117`, the band automatically pushes queued activity files (typica
 1. **Envelope:** `f16 -> f1 -> { f1: name (ASCII string), f2: data (bytes), f3: flag (0=first, 1=middle, 2=last) }`.
 2. **Assembly:** Group chunks by `name` (trailing `\0` stripped). Sort by flag rank (`0` < `1` < `2`) preserving arrival order for flag `1` middles. Verify completeness (`first.flag == 0 && last.flag == 2`).
 3. **Timeout Guard:** Stop after **12 seconds** without file data, or a **180-second hard cap**. Count only `4097` data: a live reading (`165`) must not restart the 12 seconds.
-4. **Lost Packet:** If a transfer goes quiet before all `n` packets arrive, send the Resend Request `00 00 01 05 sLo sHi` for the first missing packet, up to 5 times, 1.5 seconds apart. Without it a file can stop part-way. The request format is `[APK-CONFIRMED]`; the band's answer to it is not captured yet.
-5. **Decoding `*_RRI_Data.bin.txt`:**
+4. **Lost Packet:** If a transfer goes quiet before all `n` packets arrive, send the Resend Request `00 00 01 05 sLo sHi` for the first missing packet, up to 5 times, 1.5 seconds apart. The request format is `[APK-CONFIRMED]`; a band has not been seen acting on it yet.
+5. **Two Apps on One Band** `[LOG-OBSERVED]`**:** The phone gives both apps every packet, and both send ACK End. The band counts the second one for its next message, so that message starts and its packets never come. On a real band this lost 11 of 24 heartbeat chunks, the last one included. Count every start frame that is followed by another start with no packets between: a file with one is incomplete, even with flags `0` and `2` present. Once another app is seen (a skipped message, or a reply to a command you never sent), send ACK Start and ACK End only if the other app has not done so within about 400 ms.
+6. **Decoding `*_RRI_Data.bin.txt`:**
    - Check optional 7-byte Xiaomi file header (`u32 LE ts` in `2000..2100`, `tz <= 96`, `ver <= 32`). **Observed Noise REP files have NO 7-byte header** (first 4 bytes are zero) — they start directly with samples!
    - Body is a dense array of **`uint16 LE` R-R interval slots at 1 slot per second** (`86400 * 2 = 172,800` bytes for ~24h).
    - `0x0000` and `0xFFFF` = no beat recorded (skip).
